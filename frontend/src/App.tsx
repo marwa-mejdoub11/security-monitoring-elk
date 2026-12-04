@@ -323,6 +323,7 @@ function UploadPage({ token, role, onUploaded }: { token: string; role: Role; on
             <li>Le fichier doit être encodé en UTF-8.</li>
             <li>Les CSV doivent contenir les colonnes <code>@timestamp</code>, <code>source_ip</code> et <code>status</code>.</li>
             <li>Les fichiers JSON attendent un événement par ligne avec ces champs obligatoires.</li>
+            <li>TXT, une ligne par événement : <code>date_ISO IP failed|success utilisateur message</code>.</li>
             <li>Les nouveaux fichiers sont traités automatiquement par Logstash.</li>
           </ul>
         </aside>

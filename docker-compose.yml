@@ -16,6 +16,23 @@ services:
       timeout: 5s
       retries: 20
 
+  es-setup:
+    image: curlimages/curl:8.10.1
+    command:
+      - -sSf
+      - -X
+      - PUT
+      - http://elasticsearch:9200/_index_template/security-logs-template
+      - -H
+      - "Content-Type: application/json"
+      - --data-binary
+      - "@/templates/security-logs-template.json"
+    volumes:
+      - ./logstash/templates:/templates:ro
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+
   logstash:
     image: docker.elastic.co/logstash/logstash:8.15.0
     container_name: logstash
@@ -32,6 +49,8 @@ services:
     depends_on:
       elasticsearch:
         condition: service_healthy
+      es-setup:
+        condition: service_completed_successfully
 
   kibana:
     image: docker.elastic.co/kibana/kibana:8.15.0

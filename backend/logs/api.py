@@ -4,7 +4,7 @@ import json
 from datetime import datetime, timezone
 
 from django.conf import settings
-from elasticsearch import Elasticsearch, TransportError
+from elasticsearch import ApiError, Elasticsearch, NotFoundError, TransportError
 from pymongo import MongoClient
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
@@ -18,6 +18,11 @@ db = MongoClient(settings.MONGO_URI)[settings.MONGO_DB]
 
 MAX_SIZE = 100
 EXACT_FILTERS = ["status", "severity", "country", "username", "event_type", "attack_type"]
+
+
+def es_error():
+    return Response({"error": "Elasticsearch est indisponible ou a rejeté la requête."},
+                    status=status.HTTP_503_SERVICE_UNAVAILABLE)
 
 
 def build_query(params):
@@ -94,9 +99,10 @@ def search_logs(request):
                             sort=[{"@timestamp": "desc"}],
                             from_=(page - 1) * size, size=size,
                             track_total_hits=True)
-        except TransportError:
-            return Response({"error": "Elasticsearch est indisponible."},
-                            status=status.HTTP_503_SERVICE_UNAVAILABLE)
+        except NotFoundError:  # index pas encore créé : aucun log
+            res = {"hits": {"total": {"value": 0}, "hits": []}}
+        except (ApiError, TransportError):
+            return es_error()
 
         total = res["hits"]["total"]["value"]
         results = [{"id": h["_id"], **h["_source"]} for h in res["hits"]["hits"]]
@@ -129,10 +135,15 @@ def search_logs(request):
 def list_files(request):
     files = []
     for doc in db.uploaded_files.find().sort("upload_date", -1):
-        indexed = es.count(
-            index=settings.ES_INDEX,
-            query={"term": {"source_file": doc["filename"]}},
-        )["count"]
+        try:
+            indexed = es.count(
+                index=settings.ES_INDEX,
+                query={"term": {"source_file": doc["filename"]}},
+            )["count"]
+        except NotFoundError:
+            indexed = 0
+        except (ApiError, TransportError):
+            return es_error()
         new_status = "indexed" if indexed >= doc["total_logs"] else "pending"
         if new_status != doc["status"]:
             db.uploaded_files.update_one({"_id": doc["_id"]},
@@ -175,9 +186,12 @@ def stats(request):
                 },
             },
         )
-    except TransportError:
-        return Response({"error": "Elasticsearch est indisponible."},
-                        status=status.HTTP_503_SERVICE_UNAVAILABLE)
+    except NotFoundError:
+        return Response({"total_logs": 0, "failed": 0, "success": 0, "success_rate": 0,
+                         "by_severity": {}, "by_country": {},
+                         "top_failed_ips": [], "per_hour": []})
+    except (ApiError, TransportError):
+        return es_error()
 
     aggs = res["aggregations"]
     total = res["hits"]["total"]["value"]

@@ -1,7 +1,9 @@
 import csv
 import io
+import ipaddress
 import json
 import os
+import re
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -18,8 +20,21 @@ from .auth import role_required
 
 ALLOWED_EXTENSIONS = {".csv", ".json", ".txt"}
 REQUIRED_COLUMNS = {"@timestamp", "source_ip", "status"}
+# Format TXT : <date ISO 8601> <IP> <failed|success> <utilisateur> <message>
+TXT_LINE = re.compile(
+    r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})? "
+    r"(\S+) (failed|success) [a-zA-Z0-9._-]+ .+$"
+)
 
 db = MongoClient(settings.MONGO_URI)[settings.MONGO_DB]
+
+
+def is_ip(value):
+    try:
+        ipaddress.ip_address(value)
+    except ValueError:
+        return False
+    return True
 
 
 def validate_content(ext, text):
@@ -40,6 +55,12 @@ def validate_content(ext, text):
         missing = REQUIRED_COLUMNS - set(event)
         if missing:
             return [], f"Champs manquants : {', '.join(sorted(missing))}"
+    elif ext == ".txt":
+        for number, line in enumerate(lines, 1):
+            match = TXT_LINE.match(line)
+            if not match or not is_ip(match.group(3)):
+                return [], (f"Ligne {number} invalide. Format attendu : "
+                            "date_ISO IP failed|success utilisateur message")
     return lines[:10], None
 
 

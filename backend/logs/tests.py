@@ -1,9 +1,14 @@
+from unittest.mock import patch
+
 from django.test import SimpleTestCase
+from elastic_transport import ApiResponseMeta, HttpHeaders, NodeConfig
+from elasticsearch import BadRequestError, NotFoundError
 from rest_framework.test import APIClient
 
 from logs.api import build_query
 from logs.auth import role_required
 from logs.authentication import SessionUser
+from logs.views import validate_content
 
 
 class RoleRequiredTests(SimpleTestCase):
@@ -63,3 +68,40 @@ class EndpointProtectionTests(SimpleTestCase):
         response = self.client.post("/upload", {}, format="multipart")
 
         self.assertEqual(response.status_code, 400)
+
+
+class TxtValidationTests(SimpleTestCase):
+    def test_accepts_valid_line(self):
+        _, error = validate_content(".txt", "2026-12-04T10:00:00Z 185.220.101.4 failed admin Echec de connexion")
+
+        self.assertIsNone(error)
+
+    def test_rejects_free_text_and_bad_ip(self):
+        for text in ("bonjour", "2026-12-04T10:00:00Z 999.1.1.1 failed admin Echec"):
+            _, error = validate_content(".txt", text)
+
+            self.assertIsNotNone(error)
+
+
+class MissingIndexTests(SimpleTestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.client.force_authenticate(user=SessionUser("admin", "admin"))
+
+    def error(self, cls, code):
+        meta = ApiResponseMeta(code, "1.1", HttpHeaders(), 0.0, NodeConfig("http", "localhost", 9200))
+        return cls("erreur", meta, {})
+
+    def test_stats_returns_zero_when_index_is_missing(self):
+        with patch("logs.api.es.search", side_effect=self.error(NotFoundError, 404)):
+            response = self.client.get("/stats")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["total_logs"], 0)
+
+    def test_stats_returns_503_when_query_is_rejected(self):
+        with patch("logs.api.es.search", side_effect=self.error(BadRequestError, 400)):
+            response = self.client.get("/stats")
+
+        self.assertEqual(response.status_code, 503)
+
