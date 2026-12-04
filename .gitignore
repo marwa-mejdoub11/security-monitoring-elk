@@ -17,3 +17,5 @@ data/
 .idea/
 
 db.sqlite3
+login_*.json
+.env

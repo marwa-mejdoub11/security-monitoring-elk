@@ -1,12 +1,17 @@
+import hashlib
 import ipaddress
+import json
 from datetime import datetime, timezone
 
 from django.conf import settings
 from elasticsearch import Elasticsearch, TransportError
 from pymongo import MongoClient
 from rest_framework import status
-from rest_framework.decorators import api_view
+from rest_framework.decorators import api_view, permission_classes
 from rest_framework.response import Response
+
+from logs.authentication import r
+from logs.auth import role_required
 
 es = Elasticsearch(settings.ES_URL)
 db = MongoClient(settings.MONGO_URI)[settings.MONGO_DB]
@@ -57,6 +62,7 @@ def build_query(params):
 
 
 @api_view(["GET"])
+@permission_classes([role_required("admin", "analyste", "lecteur")])
 def search_logs(request):
     try:
         page = max(int(request.GET.get("page", 1)), 1)
@@ -72,35 +78,54 @@ def search_logs(request):
     if error:
         return Response({"error": error}, status=status.HTTP_400_BAD_REQUEST)
 
-    try:
-        res = es.search(index=settings.ES_INDEX, query=query,
-                        sort=[{"@timestamp": "desc"}],
-                        from_=(page - 1) * size, size=size,
-                        track_total_hits=True)
-    except TransportError:
-        return Response({"error": "Elasticsearch est indisponible."},
-                        status=status.HTTP_503_SERVICE_UNAVAILABLE)
+    params = sorted((key, values) for key, values in request.GET.lists())
+    params_hash = hashlib.sha256(
+        json.dumps(params, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
+    ).hexdigest()
+    cache_key = f"cache:logs:{params_hash}"
+    cached_response = r.get(cache_key)
 
-    total = res["hits"]["total"]["value"]
-    results = [{"id": h["_id"], **h["_source"]} for h in res["hits"]["hits"]]
+    if cached_response is not None:
+        response_data = json.loads(cached_response)
+        response_data["cached"] = True
+    else:
+        try:
+            res = es.search(index=settings.ES_INDEX, query=query,
+                            sort=[{"@timestamp": "desc"}],
+                            from_=(page - 1) * size, size=size,
+                            track_total_hits=True)
+        except TransportError:
+            return Response({"error": "Elasticsearch est indisponible."},
+                            status=status.HTTP_503_SERVICE_UNAVAILABLE)
+
+        total = res["hits"]["total"]["value"]
+        results = [{"id": h["_id"], **h["_source"]} for h in res["hits"]["hits"]]
+        response_data = {
+            "total": total,
+            "page": page,
+            "size": size,
+            "pages": (total + size - 1) // size,
+            "message": None if total else "Aucun résultat.",
+            "results": results,
+            "cached": False,
+        }
 
     # Historique des recherches (RM8)
     db.search_history.insert_one({
-        "username": "anonymous",  # remplacé par l'utilisateur connecté plus tard
+        "username": request.user.username,
         "filters": filters,
         "search_date": datetime.now(timezone.utc),
-        "results_count": total,
+        "results_count": response_data["total"],
     })
 
-    return Response({
-        "total": total,
-        "page": page,
-        "size": size,
-        "pages": (total + size - 1) // size,
-        "message": None if total else "Aucun résultat.",
-        "results": results,
-    })
+    if cached_response is None:
+        r.set(cache_key, json.dumps(response_data), ex=60)
+
+    return Response(response_data)
+
+
 @api_view(["GET"])
+@permission_classes([role_required("admin", "analyste", "lecteur")])
 def list_files(request):
     files = []
     for doc in db.uploaded_files.find().sort("upload_date", -1):
@@ -125,6 +150,7 @@ def list_files(request):
     return Response({"total": len(files), "files": files})
 
 @api_view(["GET"])
+@permission_classes([role_required("admin", "analyste", "lecteur")])
 def stats(request):
     try:
         res = es.search(

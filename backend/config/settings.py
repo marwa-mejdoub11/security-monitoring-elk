@@ -12,8 +12,11 @@ https://docs.djangoproject.com/en/5.2/ref/settings/
 import os
 from pathlib import Path
 
+from dotenv import load_dotenv
+
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
+load_dotenv(BASE_DIR.parent / ".env")
 
 
 # Quick-start development settings - unsuitable for production
@@ -128,3 +131,10 @@ UPLOAD_DIR = os.getenv("UPLOAD_DIR", str(BASE_DIR.parent / "data" / "uploads"))
 MAX_UPLOAD_SIZE = 100 * 1024 * 1024  # 100 Mo
 ES_URL = os.getenv("ES_URL", "http://localhost:9200")
 ES_INDEX = "security-logs"
+REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379/0")
+SESSION_TTL = 3600  # 1 heure
+
+REST_FRAMEWORK = {
+    "DEFAULT_AUTHENTICATION_CLASSES": ["logs.authentication.RedisSessionAuthentication"],
+    "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
+}

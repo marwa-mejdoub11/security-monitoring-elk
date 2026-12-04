@@ -3,3 +3,4 @@ djangorestframework
 elasticsearch>=8.0,<9.0
 pymongo
 redis
+python-dotenv

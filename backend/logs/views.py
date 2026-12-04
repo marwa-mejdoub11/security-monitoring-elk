@@ -10,9 +10,11 @@ from django.conf import settings
 from django.utils.text import get_valid_filename
 from pymongo import MongoClient
 from rest_framework import status
-from rest_framework.decorators import api_view, parser_classes
+from rest_framework.decorators import api_view, parser_classes, permission_classes
 from rest_framework.parsers import MultiPartParser
 from rest_framework.response import Response
+
+from .auth import role_required
 
 ALLOWED_EXTENSIONS = {".csv", ".json", ".txt"}
 REQUIRED_COLUMNS = {"@timestamp", "source_ip", "status"}
@@ -43,6 +45,7 @@ def validate_content(ext, text):
 
 @api_view(["POST"])
 @parser_classes([MultiPartParser])
+@permission_classes([role_required("admin", "analyste")])
 def upload_file(request):
     f = request.FILES.get("file")
     if f is None:
@@ -90,7 +93,7 @@ def upload_file(request):
         "file_type": ext.lstrip(".").upper(),
         "file_size": f.size,
         "upload_date": datetime.now(timezone.utc),
-        "uploaded_by": "anonymous",  # remplacé par l'utilisateur connecté en S3
+        "uploaded_by": request.user.username,
         "status": "pending",
         "total_logs": total,
     }
