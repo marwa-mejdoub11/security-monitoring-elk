@@ -8,7 +8,7 @@ from rest_framework.test import APIClient
 from logs.api import build_query
 from logs.auth import role_required
 from logs.authentication import SessionUser
-from logs.views import validate_content
+from logs.views import count_events, validate_content
 
 
 class RoleRequiredTests(SimpleTestCase):
@@ -81,6 +81,11 @@ class TxtValidationTests(SimpleTestCase):
             _, error = validate_content(".txt", text)
 
             self.assertIsNotNone(error)
+
+
+class CountEventsTests(SimpleTestCase):
+    def test_ignores_header_blank_and_repeated_lines(self):
+        self.assertEqual(count_events(".csv", "a,b\n1,2\n1,2\n\n3,4\n"), 2)
 
 
 class MissingIndexTests(SimpleTestCase):

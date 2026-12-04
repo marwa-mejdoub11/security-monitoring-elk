@@ -37,6 +37,14 @@ def is_ip(value):
     return True
 
 
+def count_events(ext, text):
+    """Nombre de documents attendus : les lignes identiques n'en forment qu'un."""
+    lines = [l for l in text.splitlines() if l.strip()]
+    if ext == ".csv":
+        lines = lines[1:]  # en-tête
+    return len(set(lines))
+
+
 def validate_content(ext, text):
     """Retourne (lignes_apercu, erreur)."""
     lines = [l for l in text.splitlines() if l.strip()]
@@ -105,9 +113,7 @@ def upload_file(request):
     tmp_path.write_bytes(raw)
     os.replace(tmp_path, upload_dir / final_name)
 
-    total = len([l for l in text.splitlines() if l.strip()])
-    if ext == ".csv":
-        total -= 1  # en-tête
+    total = count_events(ext, text)
 
     doc = {
         "filename": final_name,
