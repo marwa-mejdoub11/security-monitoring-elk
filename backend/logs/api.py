@@ -4,12 +4,14 @@ import json
 from datetime import datetime, timezone
 
 from django.conf import settings
+from drf_spectacular.utils import extend_schema
 from elasticsearch import ApiError, Elasticsearch, NotFoundError, TransportError
 from pymongo import MongoClient
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.response import Response
 
+from logs import schema
 from logs.authentication import r
 from logs.auth import role_required
 
@@ -66,6 +68,8 @@ def build_query(params):
     return query, filters, None
 
 
+@extend_schema(tags=["Logs"], summary="Rechercher des logs", parameters=schema.SEARCH_PARAMETERS,
+               responses={200: schema.SearchResponse, 400: schema.Error, 401: schema.Error, 503: schema.Error})
 @api_view(["GET"])
 @permission_classes([role_required("admin", "analyste", "lecteur")])
 def search_logs(request):
@@ -130,6 +134,8 @@ def search_logs(request):
     return Response(response_data)
 
 
+@extend_schema(tags=["Fichiers"], summary="Lister les fichiers importés",
+               responses={200: schema.FileList, 401: schema.Error, 503: schema.Error})
 @api_view(["GET"])
 @permission_classes([role_required("admin", "analyste", "lecteur")])
 def list_files(request):
@@ -160,6 +166,8 @@ def list_files(request):
         })
     return Response({"total": len(files), "files": files})
 
+@extend_schema(tags=["Statistiques"], summary="Statistiques globales",
+               responses={200: schema.StatsResponse, 401: schema.Error, 503: schema.Error})
 @api_view(["GET"])
 @permission_classes([role_required("admin", "analyste", "lecteur")])
 def stats(request):

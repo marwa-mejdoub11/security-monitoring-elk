@@ -10,12 +10,14 @@ from pathlib import Path
 
 from django.conf import settings
 from django.utils.text import get_valid_filename
+from drf_spectacular.utils import extend_schema
 from pymongo import MongoClient
 from rest_framework import status
 from rest_framework.decorators import api_view, parser_classes, permission_classes
 from rest_framework.parsers import MultiPartParser
 from rest_framework.response import Response
 
+from . import schema
 from .auth import role_required
 
 ALLOWED_EXTENSIONS = {".csv", ".json", ".txt"}
@@ -72,6 +74,9 @@ def validate_content(ext, text):
     return lines[:10], None
 
 
+@extend_schema(tags=["Fichiers"], summary="Importer un fichier (admin, analyste)",
+               request=schema.UploadRequest,
+               responses={201: schema.UploadResponse, 400: schema.Error, 401: schema.Error, 403: schema.Error})
 @api_view(["POST"])
 @parser_classes([MultiPartParser])
 @permission_classes([role_required("admin", "analyste")])

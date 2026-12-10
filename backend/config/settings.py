@@ -41,6 +41,8 @@ INSTALLED_APPS = [
     'django.contrib.messages',
     'django.contrib.staticfiles',
      "rest_framework",
+    "drf_spectacular",
+    "drf_spectacular_sidecar",
     "logs",
 ]
 
@@ -139,4 +141,18 @@ SESSION_TTL = 3600  # 1 heure
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": ["logs.authentication.RedisSessionAuthentication"],
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
+    "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
+}
+
+SPECTACULAR_SETTINGS = {
+    "TITLE": "Security Monitoring ELK - API",
+    "DESCRIPTION": "Appelez d'abord POST /login, puis collez le token dans le bouton Authorize.",
+    "VERSION": "1.0.0",
+    "SERVE_INCLUDE_SCHEMA": False,
+    "SERVE_PERMISSIONS": ["rest_framework.permissions.AllowAny"],
+    "SERVE_AUTHENTICATION": [],
+    # Fichiers Swagger UI servis localement (fonctionne sans Internet)
+    "SWAGGER_UI_DIST": "SIDECAR",
+    "SWAGGER_UI_FAVICON_HREF": "SIDECAR",
+    "SWAGGER_UI_SETTINGS": {"persistAuthorization": True},
 }

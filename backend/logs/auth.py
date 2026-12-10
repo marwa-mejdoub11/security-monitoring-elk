@@ -3,12 +3,14 @@ import secrets
 
 from django.conf import settings
 from django.contrib.auth.hashers import check_password
+from drf_spectacular.utils import extend_schema
 from pymongo import MongoClient
 from rest_framework import status
 from rest_framework.decorators import api_view, authentication_classes, permission_classes
 from rest_framework.permissions import BasePermission
 from rest_framework.response import Response
 
+from logs import schema
 from logs.authentication import r
 
 db = MongoClient(settings.MONGO_URI)[settings.MONGO_DB]
@@ -27,6 +29,9 @@ def role_required(*roles):
     return RolePermission
 
 
+@extend_schema(tags=["Authentification"], summary="Se connecter", auth=[],
+               request=schema.LoginRequest,
+               responses={200: schema.LoginResponse, 401: schema.Error, 429: schema.Error})
 @api_view(["POST"])
 @authentication_classes([])
 @permission_classes([])
@@ -54,6 +59,8 @@ def login(request):
     return Response({"token": token, "username": user["username"], "role": user["role"]})
 
 
+@extend_schema(tags=["Authentification"], summary="Se déconnecter", request=None,
+               responses={200: schema.Message, 401: schema.Error})
 @api_view(["POST"])
 @permission_classes([role_required("admin", "analyste", "lecteur")])
 def logout(request):

@@ -110,3 +110,15 @@ class MissingIndexTests(SimpleTestCase):
 
         self.assertEqual(response.status_code, 503)
 
+
+class SwaggerTests(SimpleTestCase):
+    def test_docs_are_public(self):
+        self.assertEqual(APIClient().get("/docs").status_code, 200)
+
+    def test_schema_lists_all_endpoints(self):
+        response = APIClient().get("/schema?format=json")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(set(response.json()["paths"]),
+                         {"/login", "/logout", "/upload", "/logs", "/files", "/stats"})
+
