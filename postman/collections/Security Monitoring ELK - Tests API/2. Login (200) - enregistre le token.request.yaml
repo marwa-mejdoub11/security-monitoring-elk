@@ -1,0 +1,17 @@
+$kind: http-request
+url: "{{baseUrl}}/login"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: '{"username": "{{username}}", "password": "{{password}}"}'
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test("Statut 200", () => pm.response.to.have.status(200));
+      const body = pm.response.json();
+      pm.test("Token et rôle présents", () => { pm.expect(body).to.have.property("token"); pm.expect(body).to.have.property("role"); });
+      if (body.token) pm.collectionVariables.set("token", body.token);
+    language: text/javascript
+order: 2000

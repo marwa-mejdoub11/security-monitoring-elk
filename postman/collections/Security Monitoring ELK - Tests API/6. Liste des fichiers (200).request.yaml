@@ -1,0 +1,12 @@
+$kind: http-request
+url: "{{baseUrl}}/files"
+method: GET
+headers:
+  Authorization: Bearer {{token}}
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test("Statut 200", () => pm.response.to.have.status(200));
+      pm.test("Liste de fichiers", () => pm.expect(pm.response.json().files).to.be.an("array"));
+    language: text/javascript
+order: 6000

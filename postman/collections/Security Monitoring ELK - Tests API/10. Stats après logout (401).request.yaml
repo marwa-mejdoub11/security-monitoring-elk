@@ -1,0 +1,10 @@
+$kind: http-request
+url: "{{baseUrl}}/stats"
+method: GET
+headers:
+  Authorization: Bearer {{token}}
+scripts:
+  - type: afterResponse
+    code: 'pm.test("Session fermée : statut 401", () => pm.response.to.have.status(401));'
+    language: text/javascript
+order: 10000

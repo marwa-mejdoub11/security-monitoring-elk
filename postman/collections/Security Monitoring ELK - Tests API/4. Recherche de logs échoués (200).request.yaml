@@ -1,0 +1,18 @@
+$kind: http-request
+url: "{{baseUrl}}/logs?page=1&size=50&status=failed"
+method: GET
+headers:
+  Authorization: Bearer {{token}}
+queryParams:
+  page: "1"
+  size: "50"
+  status: failed
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test("Statut 200", () => pm.response.to.have.status(200));
+      const b = pm.response.json();
+      pm.test("Pagination présente", () => { pm.expect(b).to.have.property("total"); pm.expect(b.results).to.be.an("array"); });
+      pm.test("Tous les résultats sont en échec", () => b.results.forEach(r => pm.expect(r.status).to.eql("failed")));
+    language: text/javascript
+order: 4000

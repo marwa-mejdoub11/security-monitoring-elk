@@ -1,0 +1,7 @@
+$kind: collection
+description: ""
+variables:
+  baseUrl: http://localhost:8000
+  username: admin
+  password: ""
+  token: ""
