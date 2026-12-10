@@ -366,11 +366,11 @@ function KibanaPage() {
     <>
       <section className="page-intro page-intro-actions">
         <div><p className="eyebrow">ANALYSE VISUELLE</p><h1>Visualisations Kibana</h1><p className="muted">Explorez les tableaux de bord ELK dans Kibana.</p></div>
-        <a className="button secondary" href={`${KIBANA_URL}/app/dashboards#/view/${KIBANA_DASHBOARD_ID}`} rel="noreferrer" target="_blank">Ouvrir Kibana ↗</a>
+        <a className="button secondary" href={`${KIBANA_URL}/app/dashboards#/view/${KIBANA_DASHBOARD_ID}?_g=(time:(from:now-90d,to:now))`} rel="noreferrer" target="_blank">Ouvrir Kibana ↗</a>
       </section>
       <section className="panel kibana-panel">
         <div className="kibana-frame-heading"><strong>Kibana</strong><span>{KIBANA_URL}</span></div>
-        <iframe allow="fullscreen" className="kibana-frame" src={`${KIBANA_URL}/app/dashboards#/view/${KIBANA_DASHBOARD_ID}?embed=true`} title="Tableau de bord Kibana" />
+        <iframe allow="fullscreen" className="kibana-frame" src={`${KIBANA_URL}/app/dashboards#/view/${KIBANA_DASHBOARD_ID}?embed=true&_g=(time:(from:now-90d,to:now))`} title="Tableau de bord Kibana" />
         <p className="muted kibana-note">Si le contenu ne s’affiche pas dans ce cadre, utilisez « Ouvrir Kibana » pour accéder directement à l’interface.</p>
       </section>
     </>
