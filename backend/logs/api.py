@@ -1,3 +1,4 @@
+import difflib
 import hashlib
 import ipaddress
 import json
@@ -27,7 +28,29 @@ def es_error():
                     status=status.HTTP_503_SERVICE_UNAVAILABLE)
 
 
-def build_query(params):
+def match_values(value, known):
+    needle = value.lower()
+    by_lower = {k.lower(): k for k in known}
+    found = {orig for low, orig in by_lower.items() if needle in low}
+    if not found:
+        close = difflib.get_close_matches(needle, list(by_lower), n=3, cutoff=0.6)
+        found = {by_lower[c] for c in close}
+    return sorted(found)
+
+
+def distinct_values(params):
+    wanted = [f for f in EXACT_FILTERS if params.get(f, "").strip()]
+    if not wanted:
+        return {}
+    try:
+        res = es.search(index=settings.ES_INDEX, size=0, aggs={
+            f: {"terms": {"field": f, "size": 500}} for f in wanted})
+    except (NotFoundError, ApiError, TransportError):
+        return {}
+    return {f: [b["key"] for b in res["aggregations"][f]["buckets"]] for f in wanted}
+
+
+def build_query(params, known=None):
     """Construit la requête Elasticsearch. Retourne (query, filtres, erreur)."""
     must, filters = [], {}
 
@@ -48,7 +71,11 @@ def build_query(params):
     for field in EXACT_FILTERS:
         value = params.get(field, "").strip()
         if value:
-            must.append({"term": {field: value}})
+            candidates = match_values(value, known[field]) if known and field in known else []
+            if candidates:
+                must.append({"terms": {field: candidates}})
+            else:
+                must.append({"term": {field: {"value": value, "case_insensitive": True}}})
             filters[field] = value
 
     date_range = {}
@@ -83,7 +110,7 @@ def search_logs(request):
         return Response({"error": "Pagination limitée aux 10 000 premiers résultats."},
                         status=status.HTTP_400_BAD_REQUEST)
 
-    query, filters, error = build_query(request.GET)
+    query, filters, error = build_query(request.GET, distinct_values(request.GET))
     if error:
         return Response({"error": error}, status=status.HTTP_400_BAD_REQUEST)
 
