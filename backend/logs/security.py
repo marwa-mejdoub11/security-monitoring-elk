@@ -70,15 +70,25 @@ def block_ip(ip, minutes, reason, blocked_by, failures=None):
         "reason": reason, "blocked_by": blocked_by, "failures": failures,
         "blocked_at": now, "expires_at": now + timedelta(minutes=minutes),
     }}, upsert=True)
+    db.block_history.insert_one({
+        "ip": ip, "reason": reason, "blocked_by": blocked_by, "failures": failures,
+        "blocked_at": now, "expires_at": now + timedelta(minutes=minutes),
+        "unblocked_at": None, "unblocked_by": None,
+    })
     # Redis : vérification rapide à chaque requête, expiration automatique
     r.setex(f"blocked_ip:{ip}", timedelta(minutes=minutes), reason)
 
 
-def unblock_ip(ip):
-    """Débloque une IP. Ses échecs déjà indexés ne comptent plus."""
-    removed = db.blocked_ips.delete_one({"_id": ip}).deleted_count
+def unblock_ip(ip, username):
+    """Débloque une IP. Ses échecs déjà indexés ne comptent plus, l'historique est conservé."""
+    removed = db.blocked_ips.find_one_and_delete({"_id": ip})
     r.delete(f"blocked_ip:{ip}")
     if removed:
+        db.block_history.update_one(
+            {"ip": ip, "blocked_at": removed.pop("blocked_at")},
+            {"$set": {**{k: v for k, v in removed.items() if k != "_id"},
+                      "unblocked_at": datetime.now(timezone.utc), "unblocked_by": username}},
+            upsert=True)
         db.security_resets.update_one({"_id": ip}, {"$set": {"seq_no": last_scanned_seq_no()}}, upsert=True)
     return bool(removed)
 
@@ -91,6 +101,17 @@ def is_blocked(ip):
 def list_blocked():
     now = datetime.now(timezone.utc)
     return list(db.blocked_ips.find({"expires_at": {"$gt": now}}).sort("blocked_at", -1))
+
+
+def blocks_between(start, end):
+    """Blocages commencés dans la période, y compris ceux levés depuis"""
+    period = {"blocked_at": {"$gte": start, "$lt": end}}
+    history = list(db.block_history.find(period))
+    known = {(doc["ip"], doc["blocked_at"]) for doc in history}
+    # Blocages antérieurs à la création de l'historique
+    history += [{**doc, "ip": doc["_id"]} for doc in db.blocked_ips.find(period)
+                if (doc["_id"], doc["blocked_at"]) not in known]
+    return sorted(history, key=lambda doc: doc["blocked_at"], reverse=True)
 
 
 def restore_blocks():

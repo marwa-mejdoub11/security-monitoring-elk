@@ -10,7 +10,7 @@ from elastic_transport import ApiResponseMeta, HttpHeaders, NodeConfig
 from elasticsearch import BadRequestError, NotFoundError
 from rest_framework.test import APIClient
 
-from logs import alert_worker, notifications, security, streaming_worker
+from logs import alert_worker, notifications, reports, security, streaming_worker
 from logs.api import build_query
 from logs.auth import role_required
 from logs.authentication import SessionUser
@@ -134,7 +134,7 @@ class SwaggerTests(SimpleTestCase):
 
         self.assertEqual(response.status_code, 200)
         expected = {"/api/login", "/api/logout", "/api/upload", "/api/logs", "/api/files", "/api/stats",
-                    "/api/alerts/rules", "/api/alerts/triggered", "/api/metrics/live", "/api/security/blocked", "/api/security/policy"}
+                    "/api/alerts/rules", "/api/alerts/triggered", "/api/metrics/live", "/api/security/blocked", "/api/security/policy", "/api/reports/monthly", "/api/reports/monthly/pdf"}
         self.assertLessEqual(expected, set(response.json()["paths"]))
 
 
@@ -271,3 +271,54 @@ class BlockedIPMiddlewareTests(SimpleTestCase):
         client.force_authenticate(user=SessionUser("lecteur", "lecteur"))
         self.assertEqual(client.delete("/api/security/blocked/203.0.113.9").status_code, 403)
         self.assertEqual(client.put("/api/security/policy", {}, format="json").status_code, 403)
+
+
+class MonthlyReportTests(SimpleTestCase):
+    def build(self, alerts=(), foreign_success=0):
+        counts = lambda ok, ko: {"success": {"doc_count": ok}, "failed": {"doc_count": ko}}
+        es, db = MagicMock(), MagicMock()
+        es.search.return_value = {"aggregations": {
+            **counts(6, 2), "ips": {"value": 3},
+            "countries": {"buckets": [{"key": "Tunisia", **counts(6 - foreign_success, 0)},
+                                      {"key": "Russia", **counts(foreign_success, 2)}]},
+            "attacks": {"ips": {"buckets": [{"key": "203.0.113.9", "doc_count": 2}]},
+                        "users": {"buckets": [{"key": "<b>admin", "doc_count": 2}]}}}}
+        db.triggered_alerts.find.return_value = list(alerts)
+        blocks = [{"ip": "203.0.113.9", "reason": "6 échecs", "blocked_by": "système",
+                   "blocked_at": datetime(2026, 11, 5, tzinfo=timezone.utc)}]
+        with patch("logs.security.es", es), patch("logs.security.db", db), \
+             patch("logs.security.get_policy", return_value=security.DEFAULT_POLICY), \
+             patch("logs.security.blocks_between", return_value=blocks):
+            return reports.build_report("2026-11")
+
+    def alert(self, severity, resolved_after=None):
+        start = datetime(2026, 11, 5, tzinfo=timezone.utc)
+        return {"severity": severity, "status": "resolved" if resolved_after else "active", "triggered_at": start,
+                "resolved_at": start + timedelta(minutes=resolved_after) if resolved_after else None}
+
+    def test_month_bounds(self):
+        start, end = reports.month_bounds("2025-12")
+        self.assertEqual((start.isoformat()[:10], end.isoformat()[:10]), ("2025-12-01", "2026-01-01"))
+        for invalid in ("2026-13", "2026-1", "abc", "", None, "2099-01"):
+            self.assertIsNone(reports.month_bounds(invalid))
+
+    def test_figures_and_controls(self):
+        report = self.build([self.alert("critical", 30), self.alert("high", 90), self.alert("low")])
+        self.assertEqual(report["connections"]["failure_rate"], 25.0)
+        self.assertEqual(report["connections"]["unauthorized_countries"],
+                         [{"country": "Russia", "success": 0, "failed": 2}])
+        self.assertEqual(report["alerts"]["mean_resolution_minutes"], 60)
+        self.assertEqual([control["ok"] for control in report["controls"]], [True, True, True])
+
+    def test_controls_fail(self):
+        report = self.build([self.alert("critical")], foreign_success=1)
+        self.assertEqual([control["ok"] for control in report["controls"]], [True, False, False])
+
+    def test_pdf_and_invalid_month(self):
+        client = APIClient()
+        client.force_authenticate(user=SessionUser("lecteur", "lecteur"))
+        with patch("logs.reports.build_report", return_value=self.build()):
+            pdf = client.get("/api/reports/monthly/pdf?month=2026-11")
+        self.assertTrue(pdf.content.startswith(b"%PDF"))
+        self.assertEqual(client.get("/api/reports/monthly?month=2099-01").status_code, 400)
+        self.assertEqual(APIClient().get("/api/reports/monthly").status_code, 401)

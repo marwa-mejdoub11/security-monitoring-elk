@@ -58,7 +58,7 @@ def blocked_ips(request):
 @permission_classes([role_required("admin", "analyste")])
 def unblock(request, ip):
     ip = security.normalize_ip(ip)
-    if not ip or not security.unblock_ip(ip):
+    if not ip or not security.unblock_ip(ip, request.user.username):
         return Response({"error": "Cette IP n'est pas bloquée."}, status=status.HTTP_404_NOT_FOUND)
     return Response({"message": f"{ip} débloquée."})
 

@@ -24,6 +24,7 @@ Plateforme de surveillance et d'analyse de sécurité basée sur la stack ELK (E
 - **Blocage d'IP** : 5 échecs en 15 minutes bloquent l'IP pendant 24 h (valeurs modifiables par l'admin)
 - **Pays non autorisés** : chaque connexion crée une alerte pour le SOC (critique si elle a réussi)
 - **Application du blocage** : l'API et les WebSockets refusent les IP bloquées (403). Ce n'est pas un pare-feu réseau.
+- **Rapport de conformité mensuel** : page « Rapport mensuel », avec export PDF
 - **Démonstration** : `docker compose exec backend python manage.py simulate_attack`
 
 ### 📡 Module H : Temps réel (Nouveau !)

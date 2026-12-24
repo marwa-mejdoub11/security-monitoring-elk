@@ -2123,3 +2123,79 @@ tr:last-child td {
 }
 
 .inline-field input { flex: 1; min-width: 0; }
+
+/* Rapport mensuel */
+.report-intro {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.report-actions {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.report-actions label {
+  display: grid;
+  gap: 6px;
+  color: #66738a;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.report-actions input {
+  min-height: 37px;
+  padding: 0 11px;
+  border: 1px solid #e2e7ef;
+  border-radius: 7px;
+  color: #334058;
+  background: #fff;
+}
+
+.report-panel {
+  margin-bottom: 16px;
+  padding: 19px 20px;
+}
+
+.report-panel h2 { margin-bottom: 12px; }
+
+.report-columns {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: start;
+  gap: 16px;
+}
+
+.control-list {
+  display: grid;
+  gap: 12px;
+  margin: 12px 0 0;
+  padding: 0;
+  font-size: 13px;
+  list-style: none;
+}
+
+.control-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+
+.control-badge {
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.control-badge.ok { color: #17694b; background: #e3f6ee; }
+.control-badge.ko { color: #a92f3b; background: #fdecec; }
+
+@media (max-width: 1080px) {
+  .report-columns { grid-template-columns: minmax(0, 1fr); }
+}

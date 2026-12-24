@@ -88,6 +88,17 @@ export async function apiRequest<T>(
   return payload as T
 }
 
+export async function downloadFile(path: string, token: string, filename: string) {
+  const response = await fetch(`/api${path}`, { headers: { Authorization: `Bearer ${token}` } })
+  if (!response.ok) throw new Error(`Le téléchargement a échoué (${response.status}).`)
+  const url = URL.createObjectURL(await response.blob())
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  link.click()
+  URL.revokeObjectURL(url)
+}
+
 // ============================================
 // Types pour le module Alerting (Module G)
 // ============================================

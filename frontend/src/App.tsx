@@ -3,10 +3,11 @@ import { apiRequest, type ApiFile, type LogRow, type Role, type SearchResponse, 
 import AlertsPage from './AlertsPage'
 import LiveLogsPage from './LiveLogsPage'
 import LiveMetrics from './LiveMetrics'
+import ReportPage from './ReportPage'
 import SecurityPage from './SecurityPage'
 import './App.css'
 
-type Page = 'dashboard' | 'search' | 'upload' | 'files' | 'kibana' | 'alerts' | 'livelogs' | 'security'
+type Page = 'dashboard' | 'search' | 'upload' | 'files' | 'kibana' | 'alerts' | 'livelogs' | 'security' | 'report'
 
 const pageTitles: Record<Page, string> = {
   dashboard: 'Vue d’ensemble',
@@ -17,6 +18,7 @@ const pageTitles: Record<Page, string> = {
   alerts: 'Gestion des alertes',
   livelogs: 'Logs en temps réel',
   security: 'Sécurité',
+  report: 'Rapport mensuel',
 }
 
 const KIBANA_URL = import.meta.env.VITE_KIBANA_URL || 'http://localhost:5601'
@@ -489,6 +491,7 @@ function App() {
           <NavigationButton activePage={page} icon="▤" label="Fichiers importés" onClick={navigate} page="files" />
           <NavigationButton activePage={page} icon="◫" label="Visualisations Kibana" onClick={navigate} page="kibana" />
           <NavigationButton activePage={page} icon="⛨" label="Sécurité" onClick={navigate} page="security" />
+          <NavigationButton activePage={page} icon="▦" label="Rapport mensuel" onClick={navigate} page="report" />
           {(session.role === 'admin' || session.role === 'analyste') && <NavigationButton activePage={page} icon="⚠" label="Gestion des alertes" onClick={navigate} page="alerts" />}
           {(session.role === 'admin' || session.role === 'analyste') && <NavigationButton activePage={page} icon="📡" label="Logs en temps réel" onClick={navigate} page="livelogs" />}
         </nav>
@@ -511,6 +514,7 @@ function App() {
           {page === 'kibana' && <KibanaPage />}
           {page === 'alerts' && <AlertsPage token={session.token} />}
           {page === 'security' && <SecurityPage role={session.role} token={session.token} />}
+          {page === 'report' && <ReportPage token={session.token} />}
           {page === 'livelogs' && <LiveLogsPage token={session.token} />}
           <footer className="app-footer"><span>Security Monitoring ELK</span><span>Surveillance centralisée des événements</span></footer>
         </div>
