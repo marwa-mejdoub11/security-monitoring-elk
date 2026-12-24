@@ -56,7 +56,14 @@ def build_query(params, known=None):
 
     q = params.get("q", "").strip()
     if q:
-        must.append({"match": {"message": q}})
+        must.append({"multi_match": {
+            "query": q,
+            "fields": ["message", "username", "event_type", "attack_type"],  # REMOVED "country" from here
+            "lenient": True,
+            "operator": "or",
+            "fuzziness": "AUTO",  # Fuzzy matching avec auto-détection
+            "prefix_length": 0,  # Tolérance aux fautes de frappe
+        }})
         filters["q"] = q
 
     ip = params.get("ip", "").strip()
@@ -73,9 +80,17 @@ def build_query(params, known=None):
         if value:
             candidates = match_values(value, known[field]) if known and field in known else []
             if candidates:
+                # Pour le champ "country", faire un filtre EXACT (terms) - sans conversion uppercase
                 must.append({"terms": {field: candidates}})
             else:
-                must.append({"term": {field: {"value": value, "case_insensitive": True}}})
+                # Si pas de match exact, chercher avec fuzzy match
+                must.append({"match": {
+                    field: {
+                        "query": value,
+                        "fuzziness": "AUTO",
+                        "operator": "or"
+                    }
+                }})
             filters[field] = value
 
     date_range = {}

@@ -1,7 +1,12 @@
-Django>=5.0
+Django>=5.2,<6.0
 djangorestframework
-elasticsearch>=8.0,<9.0
+elasticsearch[async]>=8.0,<9.0
 pymongo
 redis
 python-dotenv
 drf-spectacular[sidecar]>=0.30
+apscheduler>=3.10.0
+requests>=2.31.0
+channels>=4.0.0
+channels-redis>=4.1.0
+daphne>=4.0.0

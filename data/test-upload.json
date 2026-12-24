@@ -1,0 +1,1 @@
+{"@timestamp":"2026-12-10T22:00:00Z","event_id":"EVT-PM01","event_type":"authentication","username":"admin","source_ip":"185.220.101.7","status":"failed","severity":"high","country":"Germany","message":"Echec de connexion","attack_type":"brute_force"}

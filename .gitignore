@@ -1,21 +1,61 @@
-# Secrets
+# Secrets et configuration
 .env
+.env.local
+*.pem
+*.key
 
 # Dépendances
 node_modules/
 __pycache__/
 *.pyc
 venv/
+.venv/
+backend/venv/
+backend/.venv/
 
-# Données Docker et logs
-data/
+# Build et distribution
+frontend/dist/
+frontend/build/
+backend/staticfiles/
+backend/static/
+
+# Données et uploads
+data/uploads/
 *.log
+*.csv
+*.json.bak
 
-# Fichiers système / éditeur
+# Base de données
+db.sqlite3
+*.db
+
+# Docker volumes
+*_data/
+
+# Fichiers système et éditeur
 .DS_Store
 .vscode/
 .idea/
+*.swp
+*.swo
+*~
 
-db.sqlite3
+# Fichiers temporaires
 login_*.json
-.env
+*.tmp
+*.bak
+
+# Cache
+.cache/
+.pytest_cache/
+.mypy_cache/
+*.egg-info/
+
+# Coverage
+htmlcov/
+.coverage
+.coverage.*
+
+# IDE
+*.sublime-project
+*.sublime-workspace

@@ -1,8 +1,11 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { apiRequest, type ApiFile, type LogRow, type Role, type SearchResponse, type Session, type Stats } from './api'
+import AlertsPage from './AlertsPage'
+import LiveLogsPage from './LiveLogsPage'
+import LiveMetrics from './LiveMetrics'
 import './App.css'
 
-type Page = 'dashboard' | 'search' | 'upload' | 'files' | 'kibana'
+type Page = 'dashboard' | 'search' | 'upload' | 'files' | 'kibana' | 'alerts' | 'livelogs'
 
 const pageTitles: Record<Page, string> = {
   dashboard: 'Vue d’ensemble',
@@ -10,6 +13,8 @@ const pageTitles: Record<Page, string> = {
   upload: 'Importer des logs',
   files: 'Fichiers importés',
   kibana: 'Visualisations Kibana',
+  alerts: 'Gestion des alertes',
+  livelogs: 'Logs en temps réel',
 }
 
 const KIBANA_URL = import.meta.env.VITE_KIBANA_URL || 'http://localhost:5601'
@@ -116,7 +121,7 @@ function StatCard({ label, value, note, tone }: { label: string; value: string; 
   )
 }
 
-function Dashboard({ stats, onNavigate }: { stats: Stats | null; onNavigate: (page: Page) => void }) {
+function Dashboard({ token, stats, onNavigate }: { token: string; stats: Stats | null; onNavigate: (page: Page) => void }) {
   const severityEntries = Object.entries(stats?.by_severity ?? {}).sort((a, b) => b[1] - a[1]).slice(0, 5)
   const maxSeverity = Math.max(1, ...severityEntries.map(([, count]) => count))
   const hours = stats?.per_hour ?? []
@@ -139,6 +144,7 @@ function Dashboard({ stats, onNavigate }: { stats: Stats | null; onNavigate: (pa
         <StatCard label="Connexions réussies" value={formatNumber(stats?.success ?? 0)} note="Authentifications réussies" tone="green" />
         <StatCard label="Taux de réussite" value={`${stats?.success_rate ?? 0}%`} note="Sur les tentatives d’authentification" tone="violet" />
       </section>
+      <LiveMetrics token={token} />
       <section className="dashboard-grid">
         <article className="panel activity-panel">
           <div className="panel-heading">
@@ -480,6 +486,8 @@ function App() {
           {(session.role === 'admin' || session.role === 'analyste') && <NavigationButton activePage={page} icon="↑" label="Importer des logs" onClick={navigate} page="upload" />}
           <NavigationButton activePage={page} icon="▤" label="Fichiers importés" onClick={navigate} page="files" />
           <NavigationButton activePage={page} icon="◫" label="Visualisations Kibana" onClick={navigate} page="kibana" />
+          {(session.role === 'admin' || session.role === 'analyste') && <NavigationButton activePage={page} icon="⚠" label="Gestion des alertes" onClick={navigate} page="alerts" />}
+          {(session.role === 'admin' || session.role === 'analyste') && <NavigationButton activePage={page} icon="📡" label="Logs en temps réel" onClick={navigate} page="livelogs" />}
         </nav>
         <div className="sidebar-bottom">
           <div className="system-status"><i /><span><strong>Système opérationnel</strong><small>ELK · Redis · MongoDB</small></span></div>
@@ -493,11 +501,13 @@ function App() {
         </header>
         <div className="content-area">
           {pageError && <p className="form-error notice" role="alert">{pageError}</p>}
-          {page === 'dashboard' && <Dashboard onNavigate={navigate} stats={stats} />}
+          {page === 'dashboard' && <Dashboard onNavigate={navigate} stats={stats} token={session.token} />}
           {page === 'search' && <SearchPage result={searchResult} setResult={setSearchResult} token={session.token} />}
           {page === 'upload' && <UploadPage onUploaded={() => void refreshFiles(session.token)} role={session.role} token={session.token} />}
           {page === 'files' && <FilesPage error={filesError} files={files} loading={filesLoading} onRefresh={() => void refreshFiles(session.token)} />}
           {page === 'kibana' && <KibanaPage />}
+          {page === 'alerts' && <AlertsPage token={session.token} />}
+          {page === 'livelogs' && <LiveLogsPage token={session.token} />}
           <footer className="app-footer"><span>Security Monitoring ELK</span><span>Surveillance centralisée des événements</span></footer>
         </div>
       </main>

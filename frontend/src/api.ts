@@ -87,3 +87,99 @@ export async function apiRequest<T>(
 
   return payload as T
 }
+
+// ============================================
+// Types pour le module Alerting (Module G)
+// ============================================
+
+export type AlertSeverity = 'low' | 'medium' | 'high' | 'critical'
+export type AlertStatus = 'active' | 'acknowledged' | 'resolved' | 'snoozed'
+export type ConditionType = 'threshold' | 'pattern' | 'silence' | 'anomaly'
+export type NotificationChannel = 'email' | 'webhook' | 'slack' | 'discord'
+
+export interface AlertCondition {
+  type: ConditionType
+  field: string
+  operator?: '>' | '<' | '>=' | '<=' | '==' | '!=' | 'regex' | 'missing'
+  value: any
+  time_window?: number
+}
+
+export interface NotificationConfig {
+  channel: NotificationChannel
+  config: Record<string, any>
+}
+
+export interface AlertRule {
+  id?: string
+  name: string
+  description?: string
+  enabled: boolean
+  severity: AlertSeverity
+  condition: AlertCondition
+  query: Record<string, any>
+  notifications: NotificationConfig[]
+  cooldown_minutes: number
+  last_triggered?: string
+  trigger_count?: number
+  created_by?: string
+  created_at?: string
+  updated_at?: string
+}
+
+export interface TriggeredAlert {
+  id: string
+  rule_id: string
+  rule_name: string
+  severity: AlertSeverity
+  status: AlertStatus
+  triggered_at: string
+  acknowledged_at?: string
+  acknowledged_by?: string
+  resolved_at?: string
+  resolved_by?: string
+  snoozed_until?: string
+  condition_met: {
+    value: any
+    threshold: any
+    operator: string
+    count: number
+  }
+  affected_logs: LogRow[]
+  notifications_sent: Array<{
+    channel: string
+    sent_at: string
+    success: boolean
+    error?: string
+  }>
+  comments: Array<{
+    user: string
+    text: string
+    created_at: string
+  }>
+}
+
+export interface AlertStats {
+  total_rules: number
+  active_rules: number
+  total_alerts: number
+  alerts_24h: number
+  alerts_7d: number
+  active_alerts: number
+  by_severity: Record<AlertSeverity, number>
+  by_status: Record<AlertStatus, number>
+  top_triggered_rules: Array<{
+    rule_name: string
+    count: number
+  }>
+}
+
+export interface AlertTestResult {
+  condition_met: boolean
+  count: number
+  threshold: any
+  operator: string
+  time_window_minutes: number
+  message: string
+  sample_logs: LogRow[]
+}

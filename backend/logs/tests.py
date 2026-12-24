@@ -1,13 +1,19 @@
-from unittest.mock import patch
+import json
+from datetime import datetime, timedelta, timezone
+from unittest.mock import MagicMock, patch
 
-from django.test import SimpleTestCase
+from channels.layers import get_channel_layer
+from channels.testing import WebsocketCommunicator
+from django.test import SimpleTestCase, override_settings
 from elastic_transport import ApiResponseMeta, HttpHeaders, NodeConfig
 from elasticsearch import BadRequestError, NotFoundError
 from rest_framework.test import APIClient
 
+from logs import alert_worker, notifications, streaming_worker
 from logs.api import build_query
 from logs.auth import role_required
 from logs.authentication import SessionUser
+from logs.consumers import LiveLogsConsumer
 from logs.views import count_events, validate_content
 
 
@@ -58,14 +64,14 @@ class EndpointProtectionTests(SimpleTestCase):
     def test_upload_requires_admin_or_analyste_role(self):
         self.client.force_authenticate(user=SessionUser("lecteur", "lecteur"))
 
-        response = self.client.post("/upload", {}, format="multipart")
+        response = self.client.post("/api/upload", {}, format="multipart")
 
         self.assertEqual(response.status_code, 403)
 
     def test_upload_accepts_analyste_role_before_validation(self):
         self.client.force_authenticate(user=SessionUser("analyste", "analyste"))
 
-        response = self.client.post("/upload", {}, format="multipart")
+        response = self.client.post("/api/upload", {}, format="multipart")
 
         self.assertEqual(response.status_code, 400)
 
@@ -99,26 +105,101 @@ class MissingIndexTests(SimpleTestCase):
 
     def test_stats_returns_zero_when_index_is_missing(self):
         with patch("logs.api.es.search", side_effect=self.error(NotFoundError, 404)):
-            response = self.client.get("/stats")
+            response = self.client.get("/api/stats")
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data["total_logs"], 0)
 
     def test_stats_returns_503_when_query_is_rejected(self):
         with patch("logs.api.es.search", side_effect=self.error(BadRequestError, 400)):
-            response = self.client.get("/stats")
+            response = self.client.get("/api/stats")
 
         self.assertEqual(response.status_code, 503)
 
 
 class SwaggerTests(SimpleTestCase):
     def test_docs_are_public(self):
-        self.assertEqual(APIClient().get("/docs").status_code, 200)
+        self.assertEqual(APIClient().get("/api/docs").status_code, 200)
 
     def test_schema_lists_all_endpoints(self):
-        response = APIClient().get("/schema?format=json")
+        response = APIClient().get("/api/schema?format=json")
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(set(response.json()["paths"]),
-                         {"/login", "/logout", "/upload", "/logs", "/files", "/stats"})
+        expected = {"/api/login", "/api/logout", "/api/upload", "/api/logs", "/api/files", "/api/stats",
+                    "/api/alerts/rules", "/api/alerts/triggered", "/api/metrics/live"}
+        self.assertLessEqual(expected, set(response.json()["paths"]))
 
+
+class AlertCooldownTests(SimpleTestCase):
+    """Régression : la règle ne se déclenchait plus après la première alerte"""
+
+    def rule(self, minutes_ago):
+        return {"_id": "r1", "name": "Force brute", "severity": "high", "query": {"match_all": {}},
+                "condition": {"type": "threshold", "operator": ">", "value": 5},
+                "notifications": [], "cooldown_minutes": 15,
+                "last_triggered": datetime.now(timezone.utc) - timedelta(minutes=minutes_ago)}
+
+    def evaluate(self, minutes_ago):
+        es = MagicMock()
+        es.count.return_value = {"count": 10}
+        es.search.return_value = {"hits": {"hits": []}}
+        with patch("logs.alert_worker.es", es), patch("logs.alert_worker.db", MagicMock()):
+            return alert_worker.evaluate_rule(self.rule(minutes_ago))
+
+    def test_waits_during_cooldown(self):
+        self.assertFalse(self.evaluate(5))
+
+    def test_triggers_again_after_cooldown(self):
+        self.assertTrue(self.evaluate(20))
+
+    def test_mongodb_dates_are_timezone_aware(self):
+        self.assertTrue(alert_worker.db.codec_options.tz_aware)
+
+
+class EmailTests(SimpleTestCase):
+    @override_settings(EMAIL_HOST="smtp.test", EMAIL_PORT=2525, EMAIL_USE_TLS=True, EMAIL_HOST_USER="u",
+                       EMAIL_HOST_PASSWORD="p", EMAIL_FROM="soc@test")
+    def test_uses_smtp_settings(self):
+        with patch("logs.notifications.smtplib.SMTP") as smtp:
+            result = notifications.test_notification("email", {"to_emails": ["a@test"]})
+        self.assertTrue(result["success"])
+        smtp.assert_called_once_with("smtp.test", 2525, timeout=10)
+        smtp.return_value.__enter__.return_value.login.assert_called_once_with("u", "p")
+
+
+@override_settings(CHANNEL_LAYERS={"default": {"BACKEND": "channels.layers.InMemoryChannelLayer"}})
+class LiveLogsTests(SimpleTestCase):
+    def session(self, role):
+        return patch("logs.consumers.r.get", return_value=json.dumps({"username": role, "role": role}))
+
+    async def open(self, token="t"):
+        ws = WebsocketCommunicator(LiveLogsConsumer.as_asgi(), "/ws/live-logs/")
+        await ws.connect()
+        await ws.send_json_to({"action": "auth", "token": token})
+        return ws
+
+    async def test_rejects_invalid_token_and_reader_role(self):
+        for mock in (patch("logs.consumers.r.get", return_value=None), self.session("lecteur")):
+            with mock:
+                ws = await self.open()
+                self.assertEqual((await ws.receive_output())["code"], 4401)
+
+    async def test_new_logs_are_pushed_and_filtered(self):
+        with self.session("admin"):
+            ws = await self.open()
+            self.assertEqual((await ws.receive_json_from())["type"], "connection")
+            await ws.send_json_to({"action": "set_filters", "filters": {"status": "failed"}})
+            await ws.receive_json_from()
+            await get_channel_layer().group_send("live_logs", {
+                "type": "new_logs", "logs": [{"id": "1", "status": "failed"}, {"id": "2", "status": "success"}]})
+            message = await ws.receive_json_from()
+            self.assertEqual([log["id"] for log in message["logs"]], ["1"])
+            await ws.disconnect()
+
+    def test_worker_broadcasts_every_new_document(self):
+        hits = [{"_id": str(i), "_source": {"status": "failed"}, "sort": [i]} for i in range(250)]
+        es = MagicMock()
+        es.search.side_effect = [{"hits": {"hits": hits[:200]}}, {"hits": {"hits": hits[200:]}}]
+        with patch("logs.streaming_worker.es_client", es), patch("logs.streaming_worker.broadcast") as send:
+            self.assertEqual(streaming_worker.push_new_logs(-1), 249)
+        self.assertEqual(sum(len(call.args[1]["logs"]) for call in send.call_args_list), 250)

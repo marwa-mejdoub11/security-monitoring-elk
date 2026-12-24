@@ -28,21 +28,23 @@ SECRET_KEY = 'django-insecure-4nmf06f@siuolq#ozq98tucs$ci$!b)80^$^&w4(+&*c*!-ja0
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = True
 
-ALLOWED_HOSTS = []
+ALLOWED_HOSTS = ['*', 'localhost', '127.0.0.1', 'backend']
 
 
 # Application definition
 
 INSTALLED_APPS = [
+    'daphne',  # Doit être en premier pour Django Channels
     'django.contrib.admin',
     'django.contrib.auth',
     'django.contrib.contenttypes',
     'django.contrib.sessions',
     'django.contrib.messages',
     'django.contrib.staticfiles',
-     "rest_framework",
+    "rest_framework",
     "drf_spectacular",
     "drf_spectacular_sidecar",
+    "channels",  # Django Channels
     "logs",
 ]
 
@@ -155,4 +157,44 @@ SPECTACULAR_SETTINGS = {
     "SWAGGER_UI_DIST": "SIDECAR",
     "SWAGGER_UI_FAVICON_HREF": "SIDECAR",
     "SWAGGER_UI_SETTINGS": {"persistAuthorization": True},
+}
+
+
+# ============================================
+# Django Channels Configuration (Module H)
+# ============================================
+ASGI_APPLICATION = "config.asgi.application"
+
+CHANNEL_LAYERS = {
+    "default": {
+        "BACKEND": "channels_redis.core.RedisChannelLayer",
+        "CONFIG": {
+            "hosts": [(os.getenv("REDIS_HOST", "localhost"), int(os.getenv("REDIS_PORT", "6379")))],
+            "capacity": 1500,  # Nombre max de messages en attente
+            "expiry": 10,  # Durée de vie des messages en secondes
+        },
+    },
+}
+
+
+# ============================================
+# Emails (Module G - Alerting)
+# ============================================
+EMAIL_HOST = os.getenv("EMAIL_HOST", "localhost")
+EMAIL_PORT = int(os.getenv("EMAIL_PORT", "587"))
+EMAIL_USE_TLS = os.getenv("EMAIL_USE_TLS", "True").lower() == "true"
+EMAIL_HOST_USER = os.getenv("EMAIL_HOST_USER", "")
+EMAIL_HOST_PASSWORD = os.getenv("EMAIL_HOST_PASSWORD", "")
+EMAIL_FROM = os.getenv("EMAIL_FROM", EMAIL_HOST_USER)
+
+
+# ============================================
+# Journalisation : messages des workers visibles dans "docker compose logs"
+# ============================================
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {"simple": {"format": "%(asctime)s [%(levelname)s] %(name)s : %(message)s"}},
+    "handlers": {"console": {"class": "logging.StreamHandler", "formatter": "simple"}},
+    "loggers": {"logs": {"handlers": ["console"], "level": "INFO", "propagate": False}},
 }
