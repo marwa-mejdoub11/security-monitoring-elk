@@ -11,11 +11,11 @@ from elasticsearch import BadRequestError, NotFoundError
 from rest_framework.test import APIClient
 
 from logs import alert_worker, notifications, reports, security, streaming_worker
-from logs.api import build_query
+from logs.api import build_query, build_sort, csv_cell
 from logs.auth import role_required
 from logs.authentication import SessionUser
 from logs.consumers import LiveLogsConsumer
-from logs.views import count_events, validate_content
+from logs.views import LOG_COLUMNS, parse_content
 
 
 def setUpModule():
@@ -86,20 +86,79 @@ class EndpointProtectionTests(SimpleTestCase):
 
 class TxtValidationTests(SimpleTestCase):
     def test_accepts_valid_line(self):
-        _, error = validate_content(".txt", "2026-12-04T10:00:00Z 185.220.101.4 failed admin Echec de connexion")
+        _, _, error = parse_content(".txt", "2026-12-04T10:00:00Z 185.220.101.4 failed admin Echec de connexion")
 
         self.assertIsNone(error)
 
     def test_rejects_free_text_and_bad_ip(self):
         for text in ("bonjour", "2026-12-04T10:00:00Z 999.1.1.1 failed admin Echec"):
-            _, error = validate_content(".txt", text)
+            _, _, error = parse_content(".txt", text)
 
             self.assertIsNotNone(error)
 
 
-class CountEventsTests(SimpleTestCase):
-    def test_ignores_header_blank_and_repeated_lines(self):
-        self.assertEqual(count_events(".csv", "a,b\n1,2\n1,2\n\n3,4\n"), 2)
+class CsvValidationTests(SimpleTestCase):
+    ROW = "2026-12-04T10:00:00Z,203.0.113.4,failed"
+
+    def parse(self, *rows, header="@timestamp,source_ip,status"):
+        return parse_content(".csv", "\n".join([header, *rows]) + "\n")
+
+    def test_ignores_blank_and_repeated_lines(self):
+        _, total, error = self.parse(self.ROW, self.ROW, "", self.ROW.replace("failed", "success"))
+        self.assertEqual((total, error), (2, None))
+
+    def test_columns_are_reordered_for_logstash(self):
+        for delimiter in (",", ";"):
+            lines, _, error = self.parse(delimiter.join(["203.0.113.4", "failed", "2026-12-04T10:00:00Z"]),
+                                         header=delimiter.join(["source_ip", "status", "@timestamp"]))
+            self.assertIsNone(error)
+            self.assertEqual(lines[0], ",".join(LOG_COLUMNS))
+            self.assertEqual(lines[1], "2026-12-04T10:00:00Z,,,,203.0.113.4,failed,,,,")
+
+    def test_error_gives_line_number(self):
+        for bad in ("hier,203.0.113.4,failed", "2026-12-04T10:00:00Z,999.1.1.1,failed",
+                    "2026-12-04T10:00:00Z,203.0.113.4,peut-etre", "2026-12-04T10:00:00Z,203.0.113.4"):
+            self.assertIn("Ligne 3", self.parse(self.ROW, bad)[2])
+
+    def test_rejects_missing_and_unknown_columns(self):
+        self.assertIn("status", self.parse("x,y", header="@timestamp,source_ip")[2])
+        self.assertIn("service", self.parse(self.ROW + ",x", header="@timestamp,source_ip,status,service")[2])
+
+
+class JsonValidationTests(SimpleTestCase):
+    EVENT = {"@timestamp": "2026-12-04T10:00:00Z", "source_ip": "203.0.113.4", "status": "failed"}
+
+    def test_accepts_lines_and_array(self):
+        line = json.dumps(self.EVENT)
+        for text in (line + "\n" + line.replace("failed", "success"),
+                     json.dumps([self.EVENT, {**self.EVENT, "status": "success"}], indent=2)):
+            lines, total, error = parse_content(".json", text)
+            self.assertEqual((len(lines), total, error), (2, 2, None))
+
+    def test_checks_every_line(self):
+        self.assertIn("Ligne 2", parse_content(".json", json.dumps(self.EVENT) + "\n{casse")[2])
+        self.assertIn("Ligne 2", parse_content(".json", json.dumps(self.EVENT) + '\n{"status": "failed"}')[2])
+
+
+class SortAndExportTests(SimpleTestCase):
+    def test_sort(self):
+        self.assertEqual(build_sort({}), ([{"@timestamp": "desc"}], None))
+        self.assertIn("_script", build_sort({"sort": "severity", "order": "asc"})[0][0])
+        self.assertIsNotNone(build_sort({"sort": "password"})[1])
+
+    def test_formula_is_neutralised(self):
+        self.assertEqual(csv_cell("=1+1"), "'=1+1")
+        self.assertEqual(csv_cell("admin"), "admin")
+
+    def test_export_can_be_imported_again(self):
+        client = APIClient()
+        client.force_authenticate(user=SessionUser("lecteur", "lecteur"))
+        source = {**JsonValidationTests.EVENT, "username": "zoé", "message": "Échec; mot de passe"}
+        with patch("logs.api.es.search", return_value={"hits": {"hits": [{"_source": source}]}}):
+            response = client.get("/api/logs/export")
+        lines, total, error = parse_content(".csv", response.content.decode("utf-8-sig"))
+        self.assertEqual((total, error), (1, None))
+        self.assertIn("Échec; mot de passe", lines[1])
 
 
 class MissingIndexTests(SimpleTestCase):
@@ -133,7 +192,7 @@ class SwaggerTests(SimpleTestCase):
         response = APIClient().get("/api/schema?format=json")
 
         self.assertEqual(response.status_code, 200)
-        expected = {"/api/login", "/api/logout", "/api/upload", "/api/logs", "/api/files", "/api/stats",
+        expected = {"/api/login", "/api/logout", "/api/upload", "/api/logs", "/api/logs/export", "/api/logs/{log_id}", "/api/search/history", "/api/files", "/api/stats",
                     "/api/alerts/rules", "/api/alerts/triggered", "/api/metrics/live", "/api/security/blocked", "/api/security/policy", "/api/reports/monthly", "/api/reports/monthly/pdf"}
         self.assertLessEqual(expected, set(response.json()["paths"]))
 

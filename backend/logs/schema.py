@@ -102,7 +102,20 @@ SearchResponseSchema = inline_serializer("SearchResponse", {
     "cached": serializers.BooleanField(),
 })
 
+FILE_PARAMETERS = [
+    OpenApiParameter("page", int, description="Page"),
+    OpenApiParameter("size", int, description="Fichiers par page (100 maximum)"),
+    OpenApiParameter("sort", str, description="upload_date, filename, file_type, file_size, total_logs ou status"),
+    OpenApiParameter("order", str, description="asc ou desc"),
+    OpenApiParameter("status", str, description="pending ou indexed"),
+    OpenApiParameter("date_from", str, description="Importé après cette date (ISO 8601)"),
+    OpenApiParameter("date_to", str, description="Importé avant cette date (ISO 8601)"),
+]
+
 SEARCH_PARAMETERS = [
+    OpenApiParameter("sort", str, OpenApiParameter.QUERY,
+                     description="@timestamp, status, severity, username, source_ip ou country"),
+    OpenApiParameter("order", str, OpenApiParameter.QUERY, description="asc ou desc"),
     OpenApiParameter("q", str, OpenApiParameter.QUERY, description="Texte libre"),
     OpenApiParameter("ip", str, OpenApiParameter.QUERY, description="Adresse IP"),
     OpenApiParameter("status", str, OpenApiParameter.QUERY, description="Statut (failed/success)"),

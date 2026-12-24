@@ -1,13 +1,18 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { apiRequest, type ApiFile, type LogRow, type Role, type SearchResponse, type Session, type Stats } from './api'
+import { apiRequest, type Role, type SearchFilters, type Session, type Stats } from './api'
 import AlertsPage from './AlertsPage'
+import FilesPage from './FilesPage'
+import { formatDate, formatNumber } from './format'
+import HistoryPage from './HistoryPage'
 import LiveLogsPage from './LiveLogsPage'
 import LiveMetrics from './LiveMetrics'
 import ReportPage from './ReportPage'
+import SearchPage from './SearchPage'
 import SecurityPage from './SecurityPage'
+import UploadPage from './UploadPage'
 import './App.css'
 
-type Page = 'dashboard' | 'search' | 'upload' | 'files' | 'kibana' | 'alerts' | 'livelogs' | 'security' | 'report'
+type Page = 'dashboard' | 'search' | 'upload' | 'files' | 'kibana' | 'alerts' | 'livelogs' | 'security' | 'report' | 'history'
 
 const pageTitles: Record<Page, string> = {
   dashboard: 'Vue d’ensemble',
@@ -19,6 +24,7 @@ const pageTitles: Record<Page, string> = {
   livelogs: 'Logs en temps réel',
   security: 'Sécurité',
   report: 'Rapport mensuel',
+  history: 'Historique des recherches',
 }
 
 const KIBANA_URL = import.meta.env.VITE_KIBANA_URL || 'http://localhost:5601'
@@ -32,16 +38,6 @@ function storedSession(): Session | null {
     return { token, username, role: role as Role }
   }
   return null
-}
-
-function formatNumber(value: number) {
-  return new Intl.NumberFormat('fr-FR').format(value)
-}
-
-function formatDate(value?: string) {
-  if (!value) return '—'
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString('fr-FR')
 }
 
 function NavigationButton({
@@ -193,184 +189,6 @@ function Dashboard({ token, stats, onNavigate }: { token: string; stats: Stats |
   )
 }
 
-function SearchPage({
-  token,
-  result,
-  setResult,
-}: {
-  token: string
-  result: SearchResponse | null
-  setResult: (result: SearchResponse | null) => void
-}) {
-  const [filters, setFilters] = useState({ q: '', ip: '', status: '', severity: '', country: '', date_from: '', date_to: '' })
-  const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
-
-  async function search(event?: FormEvent<HTMLFormElement>, requestedPage = 1) {
-    event?.preventDefault()
-    setBusy(true)
-    setError('')
-    const params = new URLSearchParams({ page: String(requestedPage), size: '50' })
-    Object.entries(filters).forEach(([key, value]) => {
-      if (value) params.set(key, key.startsWith('date_') ? new Date(value).toISOString() : value)
-    })
-    try {
-      setResult(await apiRequest<SearchResponse>(`/logs?${params.toString()}`, token))
-    } catch (searchError) {
-      setError(searchError instanceof Error ? searchError.message : 'La recherche a échoué.')
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  function updateFilter(key: keyof typeof filters, value: string) {
-    setFilters((current) => ({ ...current, [key]: value }))
-  }
-
-  return (
-    <>
-      <section className="page-intro"><p className="eyebrow">EXPLORATION</p><h1>Recherche de logs</h1><p className="muted">Combinez des filtres pour retrouver un événement précis.</p></section>
-      <form className="panel filters-panel" onSubmit={(event) => void search(event)}>
-        <div className="filters-grid">
-          <label className="wide-field">Texte libre<input onChange={(event) => updateFilter('q', event.target.value)} placeholder="Message, utilisateur…" value={filters.q} /></label>
-          <label>Adresse IP<input onChange={(event) => updateFilter('ip', event.target.value)} placeholder="192.168.1.10" value={filters.ip} /></label>
-          <label>Statut<select onChange={(event) => updateFilter('status', event.target.value)} value={filters.status}><option value="">Tous</option><option value="failed">Échec</option><option value="success">Réussite</option></select></label>
-          <label>Sévérité<input onChange={(event) => updateFilter('severity', event.target.value)} placeholder="high, medium…" value={filters.severity} /></label>
-          <label>Pays<input onChange={(event) => updateFilter('country', event.target.value)} placeholder="FR" value={filters.country} /></label>
-          <label>À partir du<input onChange={(event) => updateFilter('date_from', event.target.value)} type="datetime-local" value={filters.date_from} /></label>
-          <label>Jusqu’au<input onChange={(event) => updateFilter('date_to', event.target.value)} type="datetime-local" value={filters.date_to} /></label>
-        </div>
-        <div className="filter-actions"><span className="muted">Jusqu’à 100 résultats par page</span><button className="button primary" disabled={busy} type="submit">{busy ? 'Recherche…' : 'Lancer la recherche'}</button></div>
-      </form>
-      {error && <p className="form-error notice" role="alert">{error}</p>}
-      {result && (
-        <section className="panel results-panel">
-          <div className="panel-heading results-heading"><div><h2>Résultats</h2><p className="muted">{formatNumber(result.total)} événement(s) trouvé(s) {result.cached ? '· réponse en cache' : ''}</p></div><span className="result-page">Page {result.page} / {Math.max(result.pages, 1)}</span></div>
-          {result.results.length ? (
-            <div className="table-scroll">
-              <table>
-                <thead><tr><th>Date</th><th>Statut</th><th>Utilisateur</th><th>Adresse IP</th><th>Sévérité</th><th>Pays</th><th>Message</th></tr></thead>
-                <tbody>
-                  {result.results.map((row, index) => <LogTableRow key={row.id ?? `${row['@timestamp']}-${index}`} row={row} />)}
-                </tbody>
-              </table>
-            </div>
-          ) : <div className="empty-state">Aucun événement ne correspond à ces filtres.</div>}
-          <div className="pagination">
-            <button className="button secondary" disabled={busy || result.page <= 1} onClick={() => void search(undefined, result.page - 1)} type="button">← Précédent</button>
-            <span>Page {result.page} sur {Math.max(result.pages, 1)}</span>
-            <button className="button secondary" disabled={busy || result.page >= result.pages} onClick={() => void search(undefined, result.page + 1)} type="button">Suivant →</button>
-          </div>
-        </section>
-      )}
-    </>
-  )
-}
-
-function LogTableRow({ row }: { row: LogRow }) {
-  const status = String(row.status ?? '—')
-  return (
-    <tr>
-      <td className="nowrap">{formatDate(row['@timestamp'])}</td>
-      <td><span className={`status-pill ${status === 'failed' ? 'failed' : status === 'success' ? 'success' : ''}`}>{status}</span></td>
-      <td>{row.username ?? '—'}</td>
-      <td className="mono">{row.source_ip ?? '—'}</td>
-      <td>{row.severity ?? '—'}</td>
-      <td>{row.country ?? '—'}</td>
-      <td className="message-cell">{row.message ?? row.event_type ?? '—'}</td>
-    </tr>
-  )
-}
-
-function UploadPage({ token, role, onUploaded }: { token: string; role: Role; onUploaded: () => void }) {
-  const [file, setFile] = useState<File | null>(null)
-  const [message, setMessage] = useState('')
-  const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
-  const canUpload = role === 'admin' || role === 'analyste'
-
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (!file) return
-    const form = event.currentTarget
-    setBusy(true)
-    setMessage('')
-    setError('')
-    const formData = new FormData()
-    formData.append('file', file)
-    try {
-      const response = await apiRequest<{ filename: string; total_logs: number }>('/upload', token, { method: 'POST', body: formData })
-      setMessage(`${response.filename} envoyé · ${formatNumber(response.total_logs)} log(s) à indexer.`)
-      setFile(null)
-      form.reset()
-      onUploaded()
-    } catch (uploadError) {
-      setError(uploadError instanceof Error ? uploadError.message : 'L’import a échoué.')
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  return (
-    <>
-      <section className="page-intro"><p className="eyebrow">INGESTION</p><h1>Importer des logs</h1><p className="muted">Déposez un fichier pour l’ajouter au pipeline d’analyse.</p></section>
-      <section className="upload-layout">
-        <form className="panel upload-panel" onSubmit={(event) => void submit(event)}>
-          <label className={`drop-zone${file ? ' has-file' : ''}`}>
-            <span className="drop-icon">↑</span>
-            <strong>{file ? file.name : 'Choisissez un fichier à importer'}</strong>
-            <span>{file ? `${(file.size / 1024).toFixed(1)} Ko · ${file.type || 'fichier'}` : 'Formats acceptés : CSV, JSON ou TXT · 100 Mo maximum'}</span>
-            <input accept=".csv,.json,.txt" disabled={!canUpload} onChange={(event) => setFile(event.target.files?.[0] ?? null)} type="file" />
-          </label>
-          {!canUpload && <p className="form-error">Votre rôle « lecteur » ne permet pas l’import. Connectez-vous avec un rôle analyste ou admin.</p>}
-          {message && <p className="form-success" role="status">{message}</p>}
-          {error && <p className="form-error" role="alert">{error}</p>}
-          <button className="button primary full-width" disabled={!canUpload || !file || busy} type="submit">{busy ? 'Envoi en cours…' : 'Envoyer le fichier'}</button>
-        </form>
-        <aside className="panel upload-help">
-          <h2>Avant l’import</h2>
-          <ul>
-            <li>Le fichier doit être encodé en UTF-8.</li>
-            <li>Les CSV doivent contenir les colonnes <code>@timestamp</code>, <code>source_ip</code> et <code>status</code>.</li>
-            <li>Les fichiers JSON attendent un événement par ligne avec ces champs obligatoires.</li>
-            <li>TXT, une ligne par événement : <code>date_ISO IP failed|success utilisateur message</code>.</li>
-            <li>Les nouveaux fichiers sont traités automatiquement par Logstash.</li>
-          </ul>
-        </aside>
-      </section>
-    </>
-  )
-}
-
-function FilesPage({ files, loading, error, onRefresh }: { files: ApiFile[]; loading: boolean; error: string; onRefresh: () => void }) {
-  return (
-    <>
-      <section className="page-intro page-intro-actions">
-        <div><p className="eyebrow">INGESTION</p><h1>Fichiers importés</h1><p className="muted">Suivez l’état d’indexation des fichiers envoyés.</p></div>
-        <button className="button secondary" onClick={onRefresh} type="button">↻ Actualiser</button>
-      </section>
-      {error && <p className="form-error notice" role="alert">{error}</p>}
-      <section className="panel results-panel">
-        {loading ? <div className="empty-state">Chargement des fichiers…</div> : files.length ? (
-          <div className="table-scroll"><table>
-            <thead><tr><th>Nom du fichier</th><th>Format</th><th>Date d’import</th><th>État</th><th>Indexés / total</th><th>Taille</th></tr></thead>
-            <tbody>{files.map((file) => (
-              <tr key={file.id}>
-                <td className="filename-cell">{file.filename}</td>
-                <td>{file.file_type}</td>
-                <td className="nowrap">{formatDate(file.upload_date)}</td>
-                <td><span className={`status-pill ${file.status === 'indexed' ? 'success' : ''}`}>{file.status === 'indexed' ? 'Indexé' : 'En attente'}</span></td>
-                <td>{formatNumber(file.indexed_logs)} / {formatNumber(file.total_logs)}</td>
-                <td>{(file.file_size / 1024).toFixed(1)} Ko</td>
-              </tr>
-            ))}</tbody>
-          </table></div>
-        ) : <div className="empty-state">Aucun fichier importé pour le moment.</div>}
-      </section>
-    </>
-  )
-}
-
 function KibanaPage() {
   return (
     <>
@@ -391,10 +209,7 @@ function App() {
   const [session, setSession] = useState<Session | null>(storedSession)
   const [page, setPage] = useState<Page>('dashboard')
   const [stats, setStats] = useState<Stats | null>(null)
-  const [files, setFiles] = useState<ApiFile[]>([])
-  const [filesLoading, setFilesLoading] = useState(false)
-  const [filesError, setFilesError] = useState('')
-  const [searchResult, setSearchResult] = useState<SearchResponse | null>(null)
+  const [searchFilters, setSearchFilters] = useState<Partial<SearchFilters>>({})
   const [pageError, setPageError] = useState('')
 
   async function login(username: string, password: string) {
@@ -423,25 +238,9 @@ function App() {
     setSession(null)
   }
 
-  async function refreshFiles(token: string) {
-    setFilesLoading(true)
-    setFilesError('')
-    try {
-      const response = await apiRequest<{ files: ApiFile[] }>('/files', token)
-      setFiles(response.files)
-    } catch (filesError) {
-      setFilesError(filesError instanceof Error ? filesError.message : 'Impossible de charger les fichiers.')
-    } finally {
-      setFilesLoading(false)
-    }
-  }
-
   function navigate(nextPage: Page) {
     setPageError('')
-    if (nextPage === 'files') {
-      setFilesLoading(true)
-      setFilesError('')
-    }
+    setSearchFilters({})
     setPage(nextPage)
   }
 
@@ -457,19 +256,6 @@ function App() {
           }
         })
         .catch((error: unknown) => { if (active) setPageError(error instanceof Error ? error.message : 'Impossible de charger le tableau de bord.') })
-    }
-    if (page === 'files') {
-      apiRequest<{ files: ApiFile[] }>('/files', session.token)
-        .then((response) => {
-          if (active) {
-            setFiles(response.files)
-            setFilesError('')
-          }
-        })
-        .catch((error: unknown) => {
-          if (active) setFilesError(error instanceof Error ? error.message : 'Impossible de charger les fichiers.')
-        })
-        .finally(() => { if (active) setFilesLoading(false) })
     }
     return () => { active = false }
   }, [page, session])
@@ -487,6 +273,7 @@ function App() {
         <nav className="main-nav" aria-label="Navigation principale">
           <NavigationButton activePage={page} icon="⌂" label="Vue d’ensemble" onClick={navigate} page="dashboard" />
           <NavigationButton activePage={page} icon="⌕" label="Recherche de logs" onClick={navigate} page="search" />
+          <NavigationButton activePage={page} icon="↺" label="Historique" onClick={navigate} page="history" />
           {(session.role === 'admin' || session.role === 'analyste') && <NavigationButton activePage={page} icon="↑" label="Importer des logs" onClick={navigate} page="upload" />}
           <NavigationButton activePage={page} icon="▤" label="Fichiers importés" onClick={navigate} page="files" />
           <NavigationButton activePage={page} icon="◫" label="Visualisations Kibana" onClick={navigate} page="kibana" />
@@ -508,9 +295,10 @@ function App() {
         <div className="content-area">
           {pageError && <p className="form-error notice" role="alert">{pageError}</p>}
           {page === 'dashboard' && <Dashboard onNavigate={navigate} stats={stats} token={session.token} />}
-          {page === 'search' && <SearchPage result={searchResult} setResult={setSearchResult} token={session.token} />}
-          {page === 'upload' && <UploadPage onUploaded={() => void refreshFiles(session.token)} role={session.role} token={session.token} />}
-          {page === 'files' && <FilesPage error={filesError} files={files} loading={filesLoading} onRefresh={() => void refreshFiles(session.token)} />}
+          {page === 'search' && <SearchPage initialFilters={searchFilters} token={session.token} />}
+          {page === 'history' && <HistoryPage onReplay={(filters) => { setSearchFilters(filters); setPage('search') }} token={session.token} />}
+          {page === 'upload' && <UploadPage role={session.role} token={session.token} />}
+          {page === 'files' && <FilesPage token={session.token} />}
           {page === 'kibana' && <KibanaPage />}
           {page === 'alerts' && <AlertsPage token={session.token} />}
           {page === 'security' && <SecurityPage role={session.role} token={session.token} />}

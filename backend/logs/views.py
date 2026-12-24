@@ -22,6 +22,9 @@ from .auth import role_required
 
 ALLOWED_EXTENSIONS = {".csv", ".json", ".txt"}
 REQUIRED_COLUMNS = {"@timestamp", "source_ip", "status"}
+# Ordre attendu par le pipeline CSV de Logstash (@timestamp y est lu comme "timestamp")
+LOG_COLUMNS = ["@timestamp", "event_id", "event_type", "username", "source_ip",
+               "status", "severity", "country", "message", "attack_type"]
 # Format TXT : <date ISO 8601> <IP> <failed|success> <utilisateur> <message>
 TXT_LINE = re.compile(
     r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})? "
@@ -39,39 +42,106 @@ def is_ip(value):
     return True
 
 
-def count_events(ext, text):
-    """Nombre de documents attendus : les lignes identiques n'en forment qu'un."""
-    lines = [l for l in text.splitlines() if l.strip()]
-    if ext == ".csv":
-        lines = lines[1:]  # en-tête
-    return len(set(lines))
+def check_event(event):
+    """Retourne un message d'erreur si l'événement est invalide, sinon None"""
+    try:
+        datetime.fromisoformat(str(event.get("@timestamp") or ""))
+    except ValueError:
+        return "date invalide dans @timestamp (format ISO 8601 attendu)"
+    if not is_ip(str(event.get("source_ip") or "")):
+        return "adresse IP invalide dans source_ip"
+    if event.get("status") not in ("failed", "success"):
+        return "status doit être failed ou success"
+    return None
 
 
-def validate_content(ext, text):
-    """Retourne (lignes_apercu, erreur)."""
-    lines = [l for l in text.splitlines() if l.strip()]
-    if not lines:
-        return [], "Le fichier est vide."
-    if ext == ".csv":
-        header = next(csv.reader(io.StringIO(lines[0])))
-        missing = REQUIRED_COLUMNS - set(header)
-        if missing:
-            return [], f"Colonnes manquantes : {', '.join(sorted(missing))}"
-    elif ext == ".json":
+def parse_csv(text):
+    """
+    Vérifie chaque ligne et réécrit le CSV dans l'ordre des colonnes attendu par Logstash :
+    les colonnes du fichier peuvent donc être dans n'importe quel ordre.
+    """
+    header_line = text.lstrip().split("\n", 1)[0]
+    delimiter = ";" if header_line.count(";") > header_line.count(",") else ","
+    reader = csv.reader(io.StringIO(text), delimiter=delimiter)
+    header = [column.strip() for column in next(reader)]
+    missing, unknown = REQUIRED_COLUMNS - set(header), set(header) - set(LOG_COLUMNS)
+    if missing:
+        return [], f"Colonnes manquantes : {', '.join(sorted(missing))}"
+    if unknown or len(set(header)) != len(header):
+        return [], f"Colonnes inconnues ou en double : {', '.join(sorted(unknown)) or 'doublon'}. " \
+                   f"Colonnes possibles : {', '.join(LOG_COLUMNS)}"
+
+    output = io.StringIO()
+    writer = csv.writer(output, lineterminator="\n")
+    writer.writerow(LOG_COLUMNS)
+    for row in reader:
+        if not any(cell.strip() for cell in row):
+            continue
+        if len(row) != len(header):
+            return [], f"Ligne {reader.line_num} : {len(row)} colonnes au lieu de {len(header)}."
+        event = dict(zip(header, (" ".join(cell.split()) for cell in row)))
+        error = check_event(event)
+        if error:
+            return [], f"Ligne {reader.line_num} : {error}."
+        writer.writerow([event.get(column, "") for column in LOG_COLUMNS])
+    return output.getvalue().splitlines(), None
+
+
+def parse_json(text):
+    """Un objet JSON par ligne, ou un tableau JSON (converti en une ligne par objet)"""
+    if text.lstrip().startswith("["):
         try:
-            event = json.loads(lines[0])
-        except ValueError:
-            return [], "Format JSON invalide (un objet JSON par ligne attendu)."
+            events = json.loads(text)
+        except ValueError as error:
+            return [], f"Tableau JSON invalide (ligne {getattr(error, 'lineno', '?')})."
+        numbered = [(f"Élément {i}", event, json.dumps(event, ensure_ascii=False))
+                    for i, event in enumerate(events, 1)]
+    else:
+        numbered = []
+        for number, line in enumerate(text.splitlines(), 1):
+            if not line.strip():
+                continue
+            try:
+                numbered.append((f"Ligne {number}", json.loads(line), line.strip()))
+            except ValueError:
+                return [], f"Ligne {number} : JSON invalide (un objet JSON par ligne attendu)."
+    for position, event, _ in numbered:
+        if not isinstance(event, dict):
+            return [], f"{position} : un objet JSON est attendu."
         missing = REQUIRED_COLUMNS - set(event)
-        if missing:
-            return [], f"Champs manquants : {', '.join(sorted(missing))}"
-    elif ext == ".txt":
-        for number, line in enumerate(lines, 1):
-            match = TXT_LINE.match(line)
-            if not match or not is_ip(match.group(3)):
-                return [], (f"Ligne {number} invalide. Format attendu : "
-                            "date_ISO IP failed|success utilisateur message")
-    return lines[:10], None
+        error = f"champs manquants : {', '.join(sorted(missing))}" if missing else check_event(event)
+        if error:
+            return [], f"{position} : {error}."
+    return [line for _, _, line in numbered], None
+
+
+def parse_txt(text):
+    lines = [line for line in text.splitlines() if line.strip()]
+    for number, line in enumerate(lines, 1):
+        match = TXT_LINE.match(line)
+        if not match or not is_ip(match.group(3)):
+            return [], (f"Ligne {number} invalide. Format attendu : "
+                        "date_ISO IP failed|success utilisateur message")
+    return lines, None
+
+
+def parse_content(ext, text):
+    """
+    Valide tout le fichier. Retourne (lignes à écrire pour Logstash, nombre d'événements, erreur).
+    Les lignes identiques ne forment qu'un seul événement (même empreinte dans Logstash).
+    """
+    if not text.strip():
+        return [], 0, "Le fichier est vide."
+    try:
+        lines, error = {".csv": parse_csv, ".json": parse_json, ".txt": parse_txt}[ext](text)
+    except csv.Error:
+        return [], 0, "Fichier CSV illisible."
+    if error:
+        return [], 0, error
+    events = lines[1:] if ext == ".csv" else lines
+    if not events:
+        return [], 0, "Le fichier ne contient aucun événement."
+    return lines, len(set(events)), None
 
 
 @extend_schema(tags=["Fichiers"], summary="Importer un fichier (admin, analyste)",
@@ -95,18 +165,13 @@ def upload_file(request):
         return Response({"error": "Fichier trop volumineux (100 Mo max)."},
                         status=status.HTTP_400_BAD_REQUEST)
 
-    raw = f.read()
     try:
-        text = raw.decode("utf-8")
+        text = f.read().decode("utf-8-sig")  # tolère la marque BOM ajoutée par Excel
     except UnicodeDecodeError:
         return Response({"error": "Encodage invalide (UTF-8 attendu)."},
                         status=status.HTTP_400_BAD_REQUEST)
 
-    # Logstash n'envoie une ligne que si elle se termine par un retour à la ligne
-    if not raw.endswith(b"\n"):
-        raw += b"\n"
-
-    preview, error = validate_content(ext, text)
+    lines, total, error = parse_content(ext, text)
     if error:
         return Response({"error": error}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -115,10 +180,9 @@ def upload_file(request):
     upload_dir.mkdir(parents=True, exist_ok=True)
     final_name = f"{uuid.uuid4().hex[:8]}_{name}"
     tmp_path = upload_dir / (final_name + ".tmp")
-    tmp_path.write_bytes(raw)
+    # Logstash n'envoie une ligne que si elle se termine par un retour à la ligne
+    tmp_path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
     os.replace(tmp_path, upload_dir / final_name)
-
-    total = count_events(ext, text)
 
     doc = {
         "filename": final_name,
@@ -136,5 +200,5 @@ def upload_file(request):
         "filename": final_name,
         "total_logs": total,
         "status": "pending",
-        "preview": preview,
+        "preview": lines[:10],
     }, status=status.HTTP_201_CREATED)

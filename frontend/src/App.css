@@ -2199,3 +2199,118 @@ tr:last-child td {
 @media (max-width: 1080px) {
   .report-columns { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Recherche, import et fichiers */
+.button-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.spinner {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-right: 7px;
+  border: 2px solid rgba(255, 255, 255, 0.45);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: spin 0.7s linear infinite;
+}
+
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.results-panel[aria-busy='true'] table { opacity: 0.5; }
+
+.sort-button {
+  padding: 0;
+  border: 0;
+  color: inherit;
+  background: none;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  cursor: pointer;
+}
+
+.sort-button.active { color: #2f62c9; }
+
+.log-dialog {
+  width: min(640px, calc(100vw - 32px));
+  max-height: 80vh;
+  margin: auto;
+  padding: 22px;
+  border: 0;
+  border-radius: 14px;
+  color: #334058;
+  box-shadow: 0 20px 60px rgba(15, 27, 51, 0.3);
+}
+
+.log-dialog::backdrop { background: rgba(15, 27, 51, 0.5); }
+
+.log-dialog dl { margin: 14px 0 18px; }
+
+.log-dialog dl > div {
+  display: grid;
+  grid-template-columns: 130px minmax(0, 1fr);
+  gap: 12px;
+  padding: 9px 0;
+  border-bottom: 1px solid #edf0f5;
+  font-size: 13px;
+}
+
+.log-dialog dt { color: #66738a; font-weight: 600; }
+.log-dialog dd { margin: 0; overflow-wrap: anywhere; }
+
+.drop-zone.dragging {
+  border-color: #3b73e6;
+  border-style: solid;
+  background: #e6efff;
+}
+
+.file-preview { margin-bottom: 14px; }
+.file-preview h2 { margin-bottom: 8px; font-size: 13px; }
+
+.file-preview pre {
+  max-height: 210px;
+  margin: 0;
+  padding: 12px;
+  overflow: auto;
+  border: 1px solid #e2e7ef;
+  border-radius: 8px;
+  color: #334058;
+  background: #f9fbff;
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.upload-progress {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 14px;
+  color: #526078;
+  font-size: 12px;
+}
+
+.upload-progress progress { flex: 1; height: 10px; accent-color: #3b73e6; }
+
+.recent-files { margin-top: 16px; padding: 19px 20px; }
+.recent-files h2 { margin-bottom: 8px; }
+
+.recent-file {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  align-items: center;
+  gap: 18px;
+  padding: 10px 0;
+  border-top: 1px solid #f0f2f6;
+  color: #526078;
+  font-size: 12px;
+}
+
+.recent-file .filename-cell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+@media (max-width: 720px) {
+  .recent-file { grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; }
+}

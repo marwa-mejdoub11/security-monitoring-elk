@@ -45,9 +45,28 @@ export interface ApiFile {
   file_type: string
   file_size: number
   upload_date: string
+  uploaded_by?: string
   status: string
   total_logs: number
   indexed_logs: number
+}
+
+export interface FilesResponse {
+  total: number
+  page: number
+  pages: number
+  files: ApiFile[]
+}
+
+export type SearchFilters = {
+  q: string
+  ip: string
+  status: string
+  severity: string
+  country: string
+  username: string
+  date_from: string
+  date_to: string
 }
 
 interface ApiError {
@@ -86,6 +105,30 @@ export async function apiRequest<T>(
   }
 
   return payload as T
+}
+
+/** Envoi d'un fichier avec progression (fetch ne la fournit pas). */
+export function uploadFile<T>(file: File, token: string, onProgress: (percent: number) => void): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest()
+    request.open('POST', '/api/upload')
+    request.setRequestHeader('Authorization', `Bearer ${token}`)
+    request.upload.onprogress = (event) => {
+      if (event.lengthComputable) onProgress(Math.round((event.loaded / event.total) * 100))
+    }
+    request.onerror = () => reject(new Error('Connexion au serveur impossible.'))
+    request.onload = () => {
+      let payload: (T & ApiError) | null = null
+      try {
+        payload = JSON.parse(request.responseText) as T & ApiError
+      } catch { /* réponse non JSON : message générique ci-dessous */ }
+      if (request.status < 300 && payload) resolve(payload)
+      else reject(new Error(payload?.error ?? payload?.detail ?? `L’import a échoué (${request.status}).`))
+    }
+    const body = new FormData()
+    body.append('file', file)
+    request.send(body)
+  })
 }
 
 export async function downloadFile(path: string, token: string, filename: string) {

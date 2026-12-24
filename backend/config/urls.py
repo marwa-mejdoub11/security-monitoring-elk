@@ -2,7 +2,7 @@ from django.contrib import admin
 from django.urls import path
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 from logs.views import upload_file
-from logs.api import search_logs, list_files, stats
+from logs.api import export_logs, list_files, log_detail, search_history, search_logs, stats
 from logs.auth import login, logout
 from logs.alerts import (
     create_alert_rule, list_alert_rules, get_alert_rule, update_alert_rule,
@@ -19,6 +19,9 @@ urlpatterns = [
     # Logs et fichiers
     path("api/upload", upload_file),
     path("api/logs", search_logs),
+    path("api/logs/export", export_logs),
+    path("api/logs/<str:log_id>", log_detail),
+    path("api/search/history", search_history),
     path("api/files", list_files),
     path("api/stats", stats),
     
