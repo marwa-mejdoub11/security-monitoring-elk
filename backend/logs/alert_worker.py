@@ -12,6 +12,7 @@ from elasticsearch import Elasticsearch
 from pymongo import MongoClient
 
 from logs.notifications import send_notifications
+from logs.security import run_scan
 
 logger = logging.getLogger(__name__)
 
@@ -283,6 +284,15 @@ def start_alert_worker():
         'interval',
         minutes=1,
         id='check_alert_rules',
+        replace_existing=True
+    )
+    
+    # Blocage des IP et pays non autorisés : analyse des nouveaux logs toutes les 10 secondes
+    scheduler.add_job(
+        run_scan,
+        'interval',
+        seconds=10,
+        id='security_scan',
         replace_existing=True
     )
     

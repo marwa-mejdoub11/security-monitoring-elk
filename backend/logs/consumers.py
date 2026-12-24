@@ -16,6 +16,7 @@ from elasticsearch import AsyncElasticsearch
 
 from logs import presence
 from logs.authentication import r
+from logs.security import is_blocked
 
 logger = logging.getLogger(__name__)
 
@@ -30,6 +31,10 @@ class AuthenticatedConsumer(AsyncWebsocketConsumer):
 
     async def connect(self):
         self.user = None
+        client = self.scope.get("client") or [""]
+        if await sync_to_async(is_blocked)(client[0]):
+            await self.close()
+            return
         await self.accept()
 
     async def disconnect(self, close_code):

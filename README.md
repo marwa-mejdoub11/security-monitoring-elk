@@ -20,6 +20,12 @@ Plateforme de surveillance et d'analyse de sécurité basée sur la stack ELK (E
 - **Interface de gestion** : Création/modification/test des règles en temps réel
 - **Actions rapides** : Acknowledge, Resolve, Snooze
 
+### 🛡️ Scénario C : protection automatique
+- **Blocage d'IP** : 5 échecs en 15 minutes bloquent l'IP pendant 24 h (valeurs modifiables par l'admin)
+- **Pays non autorisés** : chaque connexion crée une alerte pour le SOC (critique si elle a réussi)
+- **Application du blocage** : l'API et les WebSockets refusent les IP bloquées (403). Ce n'est pas un pare-feu réseau.
+- **Démonstration** : `docker compose exec backend python manage.py simulate_attack`
+
 ### 📡 Module H : Temps réel (Nouveau !)
 - **Logs en direct** : Streaming WebSocket avec Django Channels
 - **Métriques live** : logs/s, erreurs/min, utilisateurs connectés

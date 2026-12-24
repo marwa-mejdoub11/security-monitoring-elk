@@ -2087,3 +2087,39 @@ tr:last-child td {
 .live-controls-panel {
   padding: 16px 20px;
 }
+
+/* Page Sécurité */
+.security-panel {
+  margin-bottom: 16px;
+  padding: 19px 20px;
+}
+
+.security-panel h2 { margin-bottom: 14px; }
+.security-panel h3 { margin: 20px 0 4px; font-size: 13px; }
+
+.security-block-form {
+  align-items: end;
+  margin-top: 18px;
+}
+
+.security-block-form .button { justify-self: start; }
+
+.security-fields {
+  margin: 0 0 18px;
+  padding: 0;
+  border: 0;
+}
+
+.country-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 20px;
+  margin: 12px 0 18px;
+}
+
+.inline-field {
+  display: flex;
+  gap: 8px;
+}
+
+.inline-field input { flex: 1; min-width: 0; }

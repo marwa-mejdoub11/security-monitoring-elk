@@ -1,5 +1,6 @@
 import json
 from datetime import datetime, timedelta, timezone
+from unittest import addModuleCleanup
 from unittest.mock import MagicMock, patch
 
 from channels.layers import get_channel_layer
@@ -9,12 +10,19 @@ from elastic_transport import ApiResponseMeta, HttpHeaders, NodeConfig
 from elasticsearch import BadRequestError, NotFoundError
 from rest_framework.test import APIClient
 
-from logs import alert_worker, notifications, streaming_worker
+from logs import alert_worker, notifications, security, streaming_worker
 from logs.api import build_query
 from logs.auth import role_required
 from logs.authentication import SessionUser
 from logs.consumers import LiveLogsConsumer
 from logs.views import count_events, validate_content
+
+
+def setUpModule():
+    # Le middleware interroge Redis à chaque requête : aucune IP bloquée par défaut
+    patcher = patch("logs.middleware.is_blocked", return_value=False)
+    patcher.start()
+    addModuleCleanup(patcher.stop)
 
 
 class RoleRequiredTests(SimpleTestCase):
@@ -126,7 +134,7 @@ class SwaggerTests(SimpleTestCase):
 
         self.assertEqual(response.status_code, 200)
         expected = {"/api/login", "/api/logout", "/api/upload", "/api/logs", "/api/files", "/api/stats",
-                    "/api/alerts/rules", "/api/alerts/triggered", "/api/metrics/live"}
+                    "/api/alerts/rules", "/api/alerts/triggered", "/api/metrics/live", "/api/security/blocked", "/api/security/policy"}
         self.assertLessEqual(expected, set(response.json()["paths"]))
 
 
@@ -169,6 +177,11 @@ class EmailTests(SimpleTestCase):
 
 @override_settings(CHANNEL_LAYERS={"default": {"BACKEND": "channels.layers.InMemoryChannelLayer"}})
 class LiveLogsTests(SimpleTestCase):
+    def setUp(self):
+        patcher = patch("logs.consumers.is_blocked", return_value=False)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def session(self, role):
         return patch("logs.consumers.r.get", return_value=json.dumps({"username": role, "role": role}))
 
@@ -203,3 +216,58 @@ class LiveLogsTests(SimpleTestCase):
         with patch("logs.streaming_worker.es_client", es), patch("logs.streaming_worker.broadcast") as send:
             self.assertEqual(streaming_worker.push_new_logs(-1), 249)
         self.assertEqual(sum(len(call.args[1]["logs"]) for call in send.call_args_list), 250)
+
+
+class BruteForceTests(SimpleTestCase):
+    MINUTE = 60_000
+
+    def test_counts_failures_in_sliding_window(self):
+        close = [(i * self.MINUTE, f"e{i}") for i in range(5)]
+        spread = [(i * 10 * self.MINUTE, f"e{i}") for i in range(5)]
+        self.assertEqual(security.max_failures_in_window(close, 15), 5)
+        self.assertEqual(security.max_failures_in_window(spread, 15), 2)
+
+    def test_event_imported_twice_counts_once(self):
+        events = [(i, f"e{i}") for i in range(3)]
+        self.assertEqual(security.max_failures_in_window(events * 2, 15), 3)
+
+    def run_check(self, ip, failures):
+        logs = [{"source_ip": ip, "status": "failed"}]
+        with patch("logs.security.is_blocked", return_value=False), \
+             patch("logs.security.failures_of", return_value=[(i, f"e{i}") for i in range(failures)]), \
+             patch("logs.security.raise_alert") as alert, patch("logs.security.block_ip") as block:
+            security.check_brute_force(logs, security.DEFAULT_POLICY)
+        return block.called, alert.called
+
+    def test_blocks_at_five_failures_not_four(self):
+        self.assertEqual(self.run_check("203.0.113.9", 4), (False, False))
+        self.assertEqual(self.run_check("203.0.113.9", 5), (True, True))
+
+    def test_docker_address_is_never_blocked(self):
+        self.assertEqual(self.run_check("172.18.0.5", 50), (False, True))
+
+
+class CountryTests(SimpleTestCase):
+    def severities(self, *logs):
+        with patch("logs.security.raise_alert") as alert:
+            security.check_countries([{"country": c, "status": s} for c, s in logs], security.DEFAULT_POLICY)
+        return {call.args[0]: call.args[2] for call in alert.call_args_list}
+
+    def test_only_unauthorized_countries_raise_alerts(self):
+        result = self.severities(("Tunisia", "success"), ("france", "failed"), ("Russia", "success"),
+                                 ("Singapore", "failed"), ("", "success"))
+        self.assertEqual(result, {"country:russia": "critical", "country:singapore": "medium"})
+
+
+class BlockedIPMiddlewareTests(SimpleTestCase):
+    def test_blocked_ip_gets_403(self):
+        with patch("logs.middleware.is_blocked", side_effect=lambda ip: ip.strip() == "203.0.113.9"):
+            blocked = APIClient().get("/api/docs", HTTP_X_FORWARDED_FOR="203.0.113.9")
+            allowed = APIClient().get("/api/docs")
+        self.assertEqual((blocked.status_code, allowed.status_code), (403, 200))
+
+    def test_reader_cannot_unblock(self):
+        client = APIClient()
+        client.force_authenticate(user=SessionUser("lecteur", "lecteur"))
+        self.assertEqual(client.delete("/api/security/blocked/203.0.113.9").status_code, 403)
+        self.assertEqual(client.put("/api/security/policy", {}, format="json").status_code, 403)

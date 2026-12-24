@@ -50,6 +50,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
+    'logs.middleware.BlockedIPMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
@@ -139,6 +140,8 @@ ES_URL = os.getenv("ES_URL", "http://localhost:9200")
 ES_INDEX = "security-logs"
 REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379/0")
 SESSION_TTL = 3600  # 1 heure
+# Réseaux jamais bloqués : machine locale et réseaux Docker (sinon on peut se bloquer soi-même)
+NEVER_BLOCK_NETWORKS = ["127.0.0.0/8", "::1/128", "172.16.0.0/12", "192.168.65.0/24"]
 
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": ["logs.authentication.RedisSessionAuthentication"],

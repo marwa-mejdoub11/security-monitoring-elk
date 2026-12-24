@@ -10,6 +10,7 @@ from logs.alerts import (
     acknowledge_alert, resolve_alert, snooze_alert, add_alert_comment,
     alert_statistics, get_live_metrics
 )
+from logs.security_api import blocked_ips, policy, unblock
 
 urlpatterns = [
     path("admin/", admin.site.urls),
@@ -38,6 +39,11 @@ urlpatterns = [
     path("api/alerts/triggered/<str:alert_id>/comment", add_alert_comment, name="add_alert_comment"),
     path("api/alerts/statistics", alert_statistics, name="alert_statistics"),
     path("api/metrics/live", get_live_metrics, name="get_live_metrics"),
+    
+    # Scénario C : blocage d'IP et pays autorisés
+    path("api/security/blocked", blocked_ips, name="blocked_ips"),
+    path("api/security/blocked/<str:ip>", unblock, name="unblock_ip"),
+    path("api/security/policy", policy, name="security_policy"),
     
     # Documentation API
     path("api/schema", SpectacularAPIView.as_view(), name="schema"),
