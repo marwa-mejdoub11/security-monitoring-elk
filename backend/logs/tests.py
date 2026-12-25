@@ -193,7 +193,7 @@ class SwaggerTests(SimpleTestCase):
         response = APIClient().get("/api/schema?format=json")
 
         self.assertEqual(response.status_code, 200)
-        expected = {"/api/login", "/api/logout", "/api/upload", "/api/logs", "/api/logs/export", "/api/logs/{log_id}", "/api/search/history", "/api/files", "/api/stats",
+        expected = {"/api/login", "/api/logout", "/api/upload", "/api/logs", "/api/logs/export", "/api/logs/{log_id}", "/api/search/history", "/api/files", "/api/stats", "/api/users", "/api/users/{username}",
                     "/api/alerts/rules", "/api/alerts/triggered", "/api/metrics/live", "/api/security/blocked", "/api/security/policy", "/api/reports/monthly", "/api/reports/monthly/pdf"}
         self.assertLessEqual(expected, set(response.json()["paths"]))
 
@@ -238,9 +238,10 @@ class EmailTests(SimpleTestCase):
 @override_settings(CHANNEL_LAYERS={"default": {"BACKEND": "channels.layers.InMemoryChannelLayer"}})
 class LiveLogsTests(SimpleTestCase):
     def setUp(self):
-        patcher = patch("logs.consumers.is_blocked", return_value=False)
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        for target, value in (("is_blocked", False), ("r.expire", True)):
+            patcher = patch(f"logs.consumers.{target}", return_value=value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
 
     def session(self, role):
         return patch("logs.consumers.r.get", return_value=json.dumps({"username": role, "role": role}))
@@ -268,6 +269,14 @@ class LiveLogsTests(SimpleTestCase):
             message = await ws.receive_json_from()
             self.assertEqual([log["id"] for log in message["logs"]], ["1"])
             await ws.disconnect()
+
+    async def test_stream_closes_when_account_is_removed(self):
+        with self.session("analyste"):
+            ws = await self.open()
+            await ws.receive_json_from()
+            with patch("logs.consumers.r.expire", return_value=False):
+                await get_channel_layer().group_send("live_logs", {"type": "new_logs", "logs": [{"id": "1"}]})
+                self.assertEqual((await ws.receive_output())["code"], 4401)
 
     def test_worker_broadcasts_every_new_document(self):
         hits = [{"_id": str(i), "_source": {"status": "failed"}, "sort": [i]} for i in range(250)]
@@ -402,3 +411,62 @@ class ProductionSettingsTests(SimpleTestCase):
     def test_swagger_files_are_served_without_debug(self):
         response = APIClient().get("/static/drf_spectacular_sidecar/swagger-ui-dist/swagger-ui.css")
         self.assertEqual(response.status_code, 200)
+
+
+class RolePermissionTests(SimpleTestCase):
+    """L'admin fixe les règles et gère les comptes, l'analyste travaille avec"""
+
+    def status(self, role, method, path):
+        client = APIClient()
+        client.force_authenticate(user=SessionUser(role, role))
+        return getattr(client, method)(path, {}, format="json").status_code
+
+    def test_admin_only_actions(self):
+        for role in ("analyste", "lecteur"):
+            for method, path in (("get", "/api/users"), ("post", "/api/users"), ("patch", "/api/users/admin"),
+                                 ("delete", "/api/users/admin"), ("post", "/api/alerts/rules"),
+                                 ("put", "/api/alerts/rules/x/update"), ("delete", "/api/alerts/rules/x/delete"),
+                                 ("put", "/api/security/policy")):
+                self.assertEqual(self.status(role, method, path), 403, f"{role} {method} {path}")
+
+    def test_analyst_can_handle_alerts_and_block(self):
+        # 400 : la requête est autorisée, mais les données envoyées sont vides
+        self.assertEqual(self.status("analyste", "post", "/api/alerts/triggered/x/resolve"), 400)
+        self.assertEqual(self.status("analyste", "post", "/api/security/blocked"), 400)
+
+
+class UsersTests(SimpleTestCase):
+    def setUp(self):
+        for target in ("logs.users_api.db", "logs.users_api.close_sessions"):
+            patcher = patch(target)
+            mock = patcher.start()
+            self.addCleanup(patcher.stop)
+            if target.endswith("db"):
+                self.db = mock
+            else:
+                self.close_sessions = mock
+        self.client = APIClient()
+        self.client.force_authenticate(user=SessionUser("admin", "admin"))
+
+    def create(self, **data):
+        self.db.users.find_one.return_value = None
+        return self.client.post("/api/users", {"username": "sami", "role": "analyste",
+                                               "password": "Soleil-Vert-42", **data}, format="json")
+
+    def test_create(self):
+        self.assertEqual(self.create().status_code, 201)
+        self.assertNotIn("Soleil", self.db.users.insert_one.call_args.args[0]["password"])
+
+    def test_rejects_bad_data(self):
+        for data in ({"username": "a"}, {"username": "sami/x"}, {"role": "root"}, {"password": "1234"},
+                     {"password": "12345678901"}, {"password": "sami-2026-x"}, {"password": None}):
+            self.assertEqual(self.create(**data).status_code, 400, data)
+
+    def test_admin_cannot_remove_himself(self):
+        self.assertEqual(self.client.delete("/api/users/admin").status_code, 400)
+        self.assertEqual(self.client.patch("/api/users/admin", {"role": "lecteur"}, format="json").status_code, 400)
+
+    def test_role_change_closes_sessions(self):
+        response = self.client.patch("/api/users/sami", {"role": "lecteur"}, format="json")
+        self.assertEqual(response.status_code, 200)
+        self.close_sessions.assert_called_once_with("sami", except_token=None)

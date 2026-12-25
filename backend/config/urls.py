@@ -12,6 +12,7 @@ from logs.alerts import (
 )
 from logs.reports import monthly_report, monthly_report_pdf
 from logs.security_api import blocked_ips, policy, unblock
+from logs.users_api import user_detail, users
 
 urlpatterns = [
     path("admin/", admin.site.urls),
@@ -28,6 +29,8 @@ urlpatterns = [
     # Authentification
     path("api/login", login),
     path("api/logout", logout),
+    path("api/users", users),
+    path("api/users/<str:username>", user_detail),
     
     # Module G : Alerting
     path("api/alerts/rules", create_alert_rule, name="create_alert_rule"),

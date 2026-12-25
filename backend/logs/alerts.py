@@ -73,7 +73,7 @@ def serialize_triggered_alert(alert):
                request=schema.AlertRuleCreate,
                responses={201: schema.AlertRuleResponse, 400: schema.Error, 401: schema.Error, 403: schema.Error})
 @api_view(["POST"])
-@permission_classes([role_required("admin", "analyste")])
+@permission_classes([role_required("admin")])
 def create_alert_rule(request):
     """Crée une nouvelle règle d'alerte"""
     data = request.data
@@ -161,7 +161,7 @@ def get_alert_rule(request, rule_id):
                request=schema.AlertRuleUpdate,
                responses={200: schema.AlertRuleResponse, 404: schema.Error, 401: schema.Error, 403: schema.Error})
 @api_view(["PUT", "PATCH"])
-@permission_classes([role_required("admin", "analyste")])
+@permission_classes([role_required("admin")])
 def update_alert_rule(request, rule_id):
     """Met à jour une règle d'alerte existante"""
     try:
@@ -189,7 +189,7 @@ def update_alert_rule(request, rule_id):
 @extend_schema(tags=["Alerting"], summary="Supprimer une règle d'alerte (admin, analyste)",
                responses={200: schema.Message, 404: schema.Error, 401: schema.Error, 403: schema.Error})
 @api_view(["DELETE"])
-@permission_classes([role_required("admin", "analyste")])
+@permission_classes([role_required("admin")])
 def delete_alert_rule(request, rule_id):
     """Supprime une règle d'alerte"""
     try:
@@ -208,7 +208,7 @@ def delete_alert_rule(request, rule_id):
                request=schema.AlertRuleSchema,
                responses={200: schema.TriggeredAlertSchema, 400: schema.Error, 401: schema.Error, 403: schema.Error})
 @api_view(["POST"])
-@permission_classes([role_required("admin", "analyste")])
+@permission_classes([role_required("admin")])
 def test_alert_rule(request):
     """Teste une règle d'alerte sans la déclencher réellement"""
     data = request.data

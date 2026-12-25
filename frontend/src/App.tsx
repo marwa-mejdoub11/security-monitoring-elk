@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { apiRequest, type Role, type SearchFilters, type Session } from './api'
 import AlertsPage from './AlertsPage'
 import DashboardPage from './DashboardPage'
@@ -9,9 +9,10 @@ import ReportPage from './ReportPage'
 import SearchPage from './SearchPage'
 import SecurityPage from './SecurityPage'
 import UploadPage from './UploadPage'
+import UsersPage from './UsersPage'
 import './App.css'
 
-type Page = 'dashboard' | 'search' | 'upload' | 'files' | 'kibana' | 'alerts' | 'livelogs' | 'security' | 'report' | 'history'
+type Page = 'dashboard' | 'search' | 'upload' | 'files' | 'kibana' | 'alerts' | 'livelogs' | 'security' | 'report' | 'history' | 'users'
 
 const pageTitles: Record<Page, string> = {
   dashboard: 'Vue d’ensemble',
@@ -24,6 +25,7 @@ const pageTitles: Record<Page, string> = {
   security: 'Sécurité',
   report: 'Rapport mensuel',
   history: 'Historique des recherches',
+  users: 'Utilisateurs',
 }
 
 const KIBANA_URL = import.meta.env.VITE_KIBANA_URL || 'http://localhost:5601'
@@ -64,7 +66,7 @@ function NavigationButton({
   )
 }
 
-function Login({ onLogin }: { onLogin: (username: string, password: string) => Promise<void> }) {
+function Login({ notice, onLogin }: { notice: string; onLogin: (username: string, password: string) => Promise<void> }) {
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
@@ -99,7 +101,7 @@ function Login({ onLogin }: { onLogin: (username: string, password: string) => P
             Mot de passe
             <input autoComplete="current-password" onChange={(event) => setPassword(event.target.value)} required type="password" value={password} />
           </label>
-          {error && <p className="form-error" role="alert">{error}</p>}
+          {(error || notice) && <p className="form-error" role="alert">{error || notice}</p>}
           <button className="button primary full-width" disabled={busy} type="submit">
             {busy ? 'Connexion…' : 'Se connecter'}
           </button>
@@ -131,6 +133,25 @@ function App() {
   const [page, setPage] = useState<Page>('dashboard')
   const [searchFilters, setSearchFilters] = useState<Partial<SearchFilters>>({})
   const [pageError, setPageError] = useState('')
+  const [loginNotice, setLoginNotice] = useState('')
+
+  // Session expirée, compte supprimé ou rôle changé : retour à la page de connexion
+  useEffect(() => {
+    const onExpired = () => {
+      closeSession()
+      setLoginNotice('Votre session est terminée. Reconnectez-vous.')
+    }
+    window.addEventListener('session-expired', onExpired)
+    return () => window.removeEventListener('session-expired', onExpired)
+  }, [])
+
+  function closeSession() {
+    localStorage.removeItem('sm_token')
+    localStorage.removeItem('sm_username')
+    localStorage.removeItem('sm_role')
+    setPageError('')
+    setSession(null)
+  }
 
   async function login(username: string, password: string) {
     const nextSession = await apiRequest<Session>('/login', '', {
@@ -140,6 +161,7 @@ function App() {
     localStorage.setItem('sm_token', nextSession.token)
     localStorage.setItem('sm_username', nextSession.username)
     localStorage.setItem('sm_role', nextSession.role)
+    setLoginNotice('')
     setSession(nextSession)
     setPage('dashboard')
   }
@@ -152,10 +174,8 @@ function App() {
         setPageError(logoutError instanceof Error ? logoutError.message : 'La déconnexion côté serveur a échoué.')
       }
     }
-    localStorage.removeItem('sm_token')
-    localStorage.removeItem('sm_username')
-    localStorage.removeItem('sm_role')
-    setSession(null)
+    closeSession()
+    setLoginNotice('')
   }
 
   function navigate(nextPage: Page) {
@@ -164,7 +184,7 @@ function App() {
     setPage(nextPage)
   }
 
-  if (!session) return <Login onLogin={login} />
+  if (!session) return <Login notice={loginNotice} onLogin={login} />
 
   return (
     <div className="app-shell">
@@ -185,6 +205,7 @@ function App() {
           <NavigationButton activePage={page} icon="▦" label="Rapport mensuel" onClick={navigate} page="report" />
           {(session.role === 'admin' || session.role === 'analyste') && <NavigationButton activePage={page} icon="⚠" label="Gestion des alertes" onClick={navigate} page="alerts" />}
           {(session.role === 'admin' || session.role === 'analyste') && <NavigationButton activePage={page} icon="📡" label="Logs en temps réel" onClick={navigate} page="livelogs" />}
+          {session.role === 'admin' && <NavigationButton activePage={page} icon="☺" label="Utilisateurs" onClick={navigate} page="users" />}
         </nav>
         <div className="sidebar-bottom">
           <div className="system-status"><i /><span><strong>Système opérationnel</strong><small>ELK · Redis · MongoDB</small></span></div>
@@ -200,11 +221,12 @@ function App() {
           {pageError && <p className="form-error notice" role="alert">{pageError}</p>}
           {page === 'dashboard' && <DashboardPage onNavigate={navigate} token={session.token} />}
           {page === 'search' && <SearchPage initialFilters={searchFilters} token={session.token} />}
+          {page === 'users' && session.role === 'admin' && <UsersPage token={session.token} username={session.username} />}
           {page === 'history' && <HistoryPage onReplay={(filters) => { setSearchFilters(filters); setPage('search') }} token={session.token} />}
           {page === 'upload' && <UploadPage role={session.role} token={session.token} />}
           {page === 'files' && <FilesPage token={session.token} />}
           {page === 'kibana' && <KibanaPage />}
-          {page === 'alerts' && <AlertsPage token={session.token} />}
+          {page === 'alerts' && <AlertsPage role={session.role} token={session.token} />}
           {page === 'security' && <SecurityPage role={session.role} token={session.token} />}
           {page === 'report' && <ReportPage token={session.token} />}
           {page === 'livelogs' && <LiveLogsPage token={session.token} />}

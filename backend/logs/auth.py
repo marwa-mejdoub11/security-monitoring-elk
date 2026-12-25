@@ -1,5 +1,6 @@
 import json
 import secrets
+from datetime import datetime, timezone
 
 from django.conf import settings
 from django.contrib.auth.hashers import check_password
@@ -36,7 +37,7 @@ def role_required(*roles):
 @authentication_classes([])
 @permission_classes([])
 def login(request):
-    username = str(request.data.get("username", "")).strip()
+    username = str(request.data.get("username", "")).strip().lower()
     password = str(request.data.get("password", ""))
     ip = request.META.get("REMOTE_ADDR", "unknown")
     key = f"login_attempts:{ip}"
@@ -53,6 +54,7 @@ def login(request):
                         status=status.HTTP_401_UNAUTHORIZED)
 
     r.delete(key)
+    db.users.update_one({"_id": user["_id"]}, {"$set": {"last_login": datetime.now(timezone.utc)}})
     token = secrets.token_urlsafe(32)
     r.setex(f"session:{token}", settings.SESSION_TTL,
             json.dumps({"username": user["username"], "role": user["role"]}))

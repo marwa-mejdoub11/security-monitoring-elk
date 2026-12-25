@@ -98,6 +98,7 @@ export async function apiRequest<T>(
     }
   }
 
+  if (response.status === 401 && token) window.dispatchEvent(new Event('session-expired'))
   if (!response.ok) {
     const errorPayload = payload as ApiError | null
     const message = errorPayload && typeof errorPayload === 'object'

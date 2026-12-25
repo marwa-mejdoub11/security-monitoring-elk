@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { apiRequest, type AlertRule, type TriggeredAlert, type AlertStats, type AlertSeverity, type AlertStatus } from './api'
+import { apiRequest, type AlertRule, type TriggeredAlert, type AlertStats, type AlertSeverity, type AlertStatus, type Role } from './api'
 
 type AlertsView = 'rules' | 'triggered' | 'create' | 'edit'
 
@@ -38,7 +38,8 @@ function formatRelativeTime(dateString: string): string {
   return 'À l\'instant'
 }
 
-function AlertsPage({ token }: { token: string }) {
+function AlertsPage({ token, role }: { token: string; role: Role }) {
+  const isAdmin = role === 'admin' // seul l'admin modifie les règles, l'analyste traite les alertes
   const [view, setView] = useState<AlertsView>('rules')
   const [rules, setRules] = useState<AlertRule[]>([])
   const [triggeredAlerts, setTriggeredAlerts] = useState<TriggeredAlert[]>([])
@@ -143,13 +144,15 @@ function AlertsPage({ token }: { token: string }) {
           <h1>Gestion des alertes</h1>
           <p className="muted">Configurez des règles et suivez les alertes déclenchées en temps réel.</p>
         </div>
-        <button
-          className="button primary"
-          onClick={() => { setView('create'); setSelectedRule(null) }}
-          type="button"
-        >
-          + Nouvelle règle
-        </button>
+        {isAdmin && (
+          <button
+            className="button primary"
+            onClick={() => { setView('create'); setSelectedRule(null) }}
+            type="button"
+          >
+            + Nouvelle règle
+          </button>
+        )}
       </section>
 
       {stats && (
@@ -201,7 +204,7 @@ function AlertsPage({ token }: { token: string }) {
           <div className="panel-heading">
             <div>
               <h2>Règles d'alerte</h2>
-              <p className="muted">{rules.length} règle(s) configurée(s)</p>
+              <p className="muted">{rules.length} règle(s) configurée(s){isAdmin ? '' : ' par l’administrateur'}</p>
             </div>
           </div>
           
@@ -210,9 +213,11 @@ function AlertsPage({ token }: { token: string }) {
           ) : rules.length === 0 ? (
             <div className="empty-state">
               <p>Aucune règle d'alerte configurée.</p>
-              <button className="button primary" onClick={() => setView('create')} type="button">
-                Créer la première règle
-              </button>
+              {isAdmin && (
+                <button className="button primary" onClick={() => setView('create')} type="button">
+                  Créer la première règle
+                </button>
+              )}
             </div>
           ) : (
             <div className="alerts-list">
@@ -226,7 +231,7 @@ function AlertsPage({ token }: { token: string }) {
                       <strong>{rule.name}</strong>
                       {!rule.enabled && <span className="status-pill">Désactivée</span>}
                     </div>
-                    <div className="alert-rule-actions">
+                    {isAdmin && <div className="alert-rule-actions">
                       <button
                         className="icon-button"
                         onClick={() => toggleRuleEnabled(rule.id!, !rule.enabled)}
@@ -251,7 +256,7 @@ function AlertsPage({ token }: { token: string }) {
                       >
                         🗑️
                       </button>
-                    </div>
+                    </div>}
                   </div>
                   
                   <p className="alert-rule-description">{rule.description || 'Aucune description'}</p>

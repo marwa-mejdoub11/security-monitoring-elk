@@ -2362,3 +2362,48 @@ tr:last-child td {
 @media (max-width: 720px) {
   .chart-columns { grid-template-columns: minmax(0, 1fr); gap: 0; }
 }
+
+/* Page Utilisateurs */
+.role-select {
+  min-height: 32px;
+  padding: 0 9px;
+  border: 1px solid #e2e7ef;
+  border-radius: 7px;
+  color: #334058;
+  background: #fff;
+}
+
+.role-select:disabled { color: #7b879a; background: #f4f6fa; }
+.button.danger,
+.button.danger:hover {
+  border-color: #c93c3c;
+  color: #fff;
+  background: #c93c3c;
+  transition: none;
+}
+.users-note { margin-top: 14px; }
+.button-group { align-items: center; }
+
+.form-success.notice,
+.form-error.notice { margin-bottom: 14px; font-size: 13px; }
+
+/* Menu : la déconnexion reste toujours visible, même sur un écran peu haut */
+@media (min-width: 761px) {
+  .sidebar-bottom { flex-shrink: 0; padding-top: 10px; }
+
+  .main-nav {
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: #33415f transparent;
+  }
+
+  .nav-item { flex-shrink: 0; }
+}
+
+@media (min-width: 761px) and (max-height: 800px) {
+  .sidebar { padding: 16px 17px 12px; }
+  .nav-caption { margin-top: 14px; margin-bottom: 6px; }
+  .main-nav { gap: 2px; }
+  .nav-item { min-height: 36px; }
+}

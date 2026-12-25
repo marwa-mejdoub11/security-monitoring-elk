@@ -66,6 +66,7 @@ class AuthenticatedConsumer(AsyncWebsocketConsumer):
             await self.close(code=CLOSE_UNAUTHORIZED)
             return
         self.user = user
+        self.session_key = f"session:{token}"
         await self.channel_layer.group_add(self.group, self.channel_name)
         await self.on_authenticated()
         await self.send_message("connection", status="connected")
@@ -77,6 +78,10 @@ class AuthenticatedConsumer(AsyncWebsocketConsumer):
         pass
 
     async def send_message(self, kind, **content):
+        # Compte supprimé, rôle changé ou déconnexion : la session n'existe plus, on ferme le flux
+        if self.user and not await sync_to_async(r.expire)(self.session_key, settings.SESSION_TTL):
+            await self.close(code=CLOSE_UNAUTHORIZED)
+            return
         await self.send(text_data=json.dumps({
             "type": kind, **content, "timestamp": datetime.now(timezone.utc).isoformat()}))
 

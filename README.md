@@ -195,9 +195,11 @@ Les mots de passe sont configurés dans le fichier `.env` :
 
 | Username   | Rôle      | Permissions                                      |
 |------------|-----------|--------------------------------------------------|
-| `admin`    | Admin     | Toutes permissions (gestion complète)            |
-| `analyste` | Analyste  | Import logs, alertes, recherche, visualisations  |
+| `admin`    | Admin     | Tout, dont comptes, règles d'alerte et politique |
+| `analyste` | Analyste  | Import, traitement des alertes, blocage d'IP     |
 | `lecteur`  | Lecteur   | Lecture seule (recherche, visualisations)        |
+
+L'admin crée les autres comptes dans la page « Utilisateurs ». Relancer `create_users.py` remet ces trois comptes à leur état d'origine.
 
 **Mots de passe par défaut :** Voir `.env` (variables `ADMIN_PASSWORD`, `ANALYSTE_PASSWORD`, `LECTEUR_PASSWORD`)
 
