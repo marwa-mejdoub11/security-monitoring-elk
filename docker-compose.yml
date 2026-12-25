@@ -18,15 +18,7 @@ services:
 
   es-setup:
     image: curlimages/curl:8.10.1
-    command:
-      - -sSf
-      - -X
-      - PUT
-      - http://elasticsearch:9200/_index_template/security-logs-template
-      - -H
-      - "Content-Type: application/json"
-      - --data-binary
-      - "@/templates/security-logs-template.json"
+    entrypoint: ["sh", "/templates/setup.sh"]
     volumes:
       - ./logstash/templates:/templates:ro
     depends_on:
@@ -37,7 +29,7 @@ services:
     image: docker.elastic.co/logstash/logstash:8.15.0
     container_name: logstash
     environment:
-      - LS_JAVA_OPTS=-Xms256m -Xmx256m
+      - LS_JAVA_OPTS=-Xms256m -Xmx512m
     ports:
       - "5044:5044"
       - "5000:5000"

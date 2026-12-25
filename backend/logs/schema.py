@@ -74,6 +74,9 @@ FilesResponseSchema = inline_serializer("FilesResponse", {
 
 StatsResponseSchema = inline_serializer("StatsResponse", {
     "total_logs": serializers.IntegerField(),
+    "logs_today": serializers.IntegerField(),
+    "files_count": serializers.IntegerField(),
+    "activity": serializers.ListField(child=serializers.DictField()),
     "failed": serializers.IntegerField(),
     "success": serializers.IntegerField(),
     "success_rate": serializers.FloatField(),

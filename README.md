@@ -84,13 +84,17 @@ cd security-monitoring-elk
 
 # 2. Configurer les variables d'environnement
 cp .env.example .env
-# Éditer .env et changer les mots de passe
+# Éditer .env : changer les mots de passe et remplir SECRET_KEY avec le résultat de
+#   python -c "import secrets; print(secrets.token_urlsafe(50))"
 
 # 3. Démarrer tous les services
 docker-compose up -d
 
 # 4. Créer les utilisateurs de test
 docker exec -it backend python create_users.py
+
+# 4 bis. Importer le tableau de bord Kibana (carte comprise), sur une seule ligne
+curl -X POST "http://localhost:5601/api/saved_objects/_import?overwrite=true" -H "kbn-xsrf: true" --form file=@kibana/exports/security-monitoring-dashboard.ndjson
 
 # 5. Accéder à l'application
 # Frontend : http://localhost:5173
@@ -207,7 +211,8 @@ Les mots de passe sont configurés dans le fichier `.env` :
 ### Quick Links
 
 - **Dashboard Kibana pré-configuré** : `kibana/exports/security-monitoring-dashboard.ndjson`
-- **Pipelines Logstash** : `logstash/pipeline/` (csv.conf, json.conf, txt.conf)
+- **Pipelines Logstash** : `logstash/pipeline/` (csv.conf, json.conf, txt.conf), avec position des IP (GeoIP)
+- **Lignes rejetées par Logstash** : index `security-logs-errors` (texte d'origine et raison dans `tags`)
 - **Logs de test** : `data/test-upload.json`
 
 ---
@@ -262,6 +267,11 @@ redis-cli monitor
 ### Variables d'environnement (.env)
 
 ```bash
+# Sécurité : le backend refuse de démarrer sans clé secrète
+SECRET_KEY=
+DEBUG=False
+ALLOWED_HOSTS=localhost,127.0.0.1,backend
+
 # MongoDB
 MONGO_URI=mongodb://localhost:27017
 MONGO_DB=security_monitoring

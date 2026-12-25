@@ -8,13 +8,15 @@ export interface Session {
 
 export interface Stats {
   total_logs: number
+  logs_today: number
+  files_count: number
   failed: number
   success: number
   success_rate: number
   by_severity: Record<string, number>
   by_country: Record<string, number>
   top_failed_ips: Array<{ ip: string; failures: number }>
-  per_hour: Array<{ hour: string; total: number; failed: number }>
+  activity: Array<{ date: string; success: number; failed: number }>
 }
 
 export interface LogRow {

@@ -15,7 +15,15 @@
         "country":    { "type": "keyword" },
         "message":    { "type": "text" },
         "attack_type":{ "type": "keyword" },
-        "source_file":{ "type": "keyword" }
+        "source_file":{ "type": "keyword" },
+        "tags":       { "type": "keyword" },
+        "geoip": {
+          "properties": {
+            "location":     { "type": "geo_point" },
+            "country_name": { "type": "keyword" },
+            "city_name":    { "type": "keyword" }
+          }
+        }
       }
     }
   }

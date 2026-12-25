@@ -4,11 +4,12 @@ import hashlib
 import ipaddress
 import json
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 from django.conf import settings
 from django.http import HttpResponse
 from drf_spectacular.types import OpenApiTypes
-from drf_spectacular.utils import extend_schema
+from drf_spectacular.utils import OpenApiParameter, extend_schema
 from elasticsearch import ApiError, Elasticsearch, NotFoundError, TransportError
 from pymongo import MongoClient
 from rest_framework import status
@@ -350,11 +351,36 @@ def list_files(request):
     } for doc in docs]})
 
 
-@extend_schema(tags=["Statistiques"], summary="Statistiques globales",
-               responses={200: schema.StatsResponse, 401: schema.Error, 503: schema.Error})
+LOCAL_TZ = ZoneInfo(settings.LOCAL_TIME_ZONE)
+# période -> (nombre d'intervalles, intervalle Elasticsearch)
+PERIODS = {"24h": (24, "hour"), "7d": (7, "day"), "30d": (30, "day")}
+
+
+def activity_bounds(period, now):
+    """Début du premier et du dernier intervalle du graphique, en heure locale"""
+    count, unit = PERIODS[period]
+    if unit == "hour":
+        last = now.replace(minute=0, second=0, microsecond=0)
+        return last - timedelta(hours=count - 1), last
+    last = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    return last - timedelta(days=count - 1), last
+
+
+@extend_schema(tags=["Statistiques"], summary="Statistiques globales et activité sur une période",
+               parameters=[OpenApiParameter("period", str, enum=list(PERIODS), description="7d par défaut")],
+               responses={200: schema.StatsResponse, 400: schema.Error, 401: schema.Error, 503: schema.Error})
 @api_view(["GET"])
 @permission_classes([role_required("admin", "analyste", "lecteur")])
 def stats(request):
+    period = request.GET.get("period", "7d")
+    if period not in PERIODS:
+        return Response({"error": "Période invalide (24h, 7d ou 30d)."}, status=status.HTTP_400_BAD_REQUEST)
+    now = datetime.now(LOCAL_TZ)
+    first, last = activity_bounds(period, now)
+    midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    millis = lambda date: int(date.timestamp() * 1000)
+    failed_filter = {"filter": {"term": {"status": "failed"}}}
+
     try:
         res = es.search(
             index=settings.ES_INDEX,
@@ -364,52 +390,53 @@ def stats(request):
                 "by_status": {"terms": {"field": "status"}},
                 "by_severity": {"terms": {"field": "severity"}},
                 "by_country": {"terms": {"field": "country", "size": 10}},
+                "today": {"filter": {"range": {"@timestamp": {
+                    "gte": midnight.isoformat(), "lt": (midnight + timedelta(days=1)).isoformat()}}}},
                 "top_failed_ips": {
-                    "filter": {"term": {"status": "failed"}},
+                    **failed_filter,
                     "aggs": {"ips": {"terms": {"field": "source_ip", "size": 10}}},
                 },
-                "per_hour": {
-                    "date_histogram": {
-                        "field": "@timestamp",
-                        "fixed_interval": "1h",
-                        "min_doc_count": 0,
-                    },
-                    "aggs": {"by_status": {"terms": {"field": "status"}}},
+                "activity": {
+                    "filter": {"range": {"@timestamp": {"gte": first.isoformat(), "lte": now.isoformat()}}},
+                    "aggs": {"buckets": {
+                        "date_histogram": {
+                            "field": "@timestamp",
+                            "calendar_interval": PERIODS[period][1],
+                            "time_zone": settings.LOCAL_TIME_ZONE,
+                            "min_doc_count": 0,  # les intervalles vides restent visibles
+                            "extended_bounds": {"min": millis(first), "max": millis(last)},
+                        },
+                        "aggs": {"failed": failed_filter, "success": {"filter": {"term": {"status": "success"}}}},
+                    }},
                 },
             },
         )
     except NotFoundError:
-        return Response({"total_logs": 0, "failed": 0, "success": 0, "success_rate": 0,
-                         "by_severity": {}, "by_country": {},
-                         "top_failed_ips": [], "per_hour": []})
+        res = None
     except (ApiError, TransportError):
         return es_error()
 
-    aggs = res["aggregations"]
-    total = res["hits"]["total"]["value"]
-    by_status = {b["key"]: b["doc_count"] for b in aggs["by_status"]["buckets"]}
-    failed = by_status.get("failed", 0)
-    success = by_status.get("success", 0)
-    auth_total = failed + success
+    data = {"total_logs": 0, "logs_today": 0, "failed": 0, "success": 0, "success_rate": 0,
+            "files_count": db.uploaded_files.count_documents({}),
+            "by_severity": {}, "by_country": {}, "top_failed_ips": [], "activity": []}
+    if res is None:  # index pas encore créé
+        return Response(data)
 
+    aggs = res["aggregations"]
+    by_status = {b["key"]: b["doc_count"] for b in aggs["by_status"]["buckets"]}
+    failed, success = by_status.get("failed", 0), by_status.get("success", 0)
     return Response({
-        "total_logs": total,
+        **data,
+        "total_logs": res["hits"]["total"]["value"],
+        "logs_today": aggs["today"]["doc_count"],
         "failed": failed,
         "success": success,
-        "success_rate": round(success / auth_total * 100, 1) if auth_total else 0,
+        "success_rate": round(success / (failed + success) * 100, 1) if failed + success else 0,
         "by_severity": {b["key"]: b["doc_count"] for b in aggs["by_severity"]["buckets"]},
         "by_country": {b["key"]: b["doc_count"] for b in aggs["by_country"]["buckets"]},
-        "top_failed_ips": [
-            {"ip": b["key"], "failures": b["doc_count"]}
-            for b in aggs["top_failed_ips"]["ips"]["buckets"]
-        ],
-        "per_hour": [
-            {
-                "hour": b["key_as_string"],
-                "total": b["doc_count"],
-                "failed": next((s["doc_count"] for s in b["by_status"]["buckets"]
-                                if s["key"] == "failed"), 0),
-            }
-            for b in aggs["per_hour"]["buckets"]
-        ],
+        "top_failed_ips": [{"ip": b["key"], "failures": b["doc_count"]}
+                           for b in aggs["top_failed_ips"]["ips"]["buckets"]],
+        "activity": [{"date": b["key_as_string"], "failed": b["failed"]["doc_count"],
+                      "success": b["success"]["doc_count"]}
+                     for b in aggs["activity"]["buckets"]["buckets"]],
     })

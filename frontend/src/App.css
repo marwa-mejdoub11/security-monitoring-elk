@@ -2314,3 +2314,51 @@ tr:last-child td {
 @media (max-width: 720px) {
   .recent-file { grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; }
 }
+
+/* Graphiques du tableau de bord (Chart.js) */
+.chart-panel {
+  min-width: 0;
+  margin-bottom: 16px;
+  padding: 19px 20px;
+}
+
+.chart-box {
+  position: relative;
+  height: 260px;
+  margin-top: 14px;
+}
+
+.chart-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.chart-columns .chart-box { height: 200px; }
+
+.period-buttons { display: flex; gap: 6px; }
+
+.period-button {
+  padding: 7px 12px;
+  border: 1px solid #e2e7ef;
+  border-radius: 7px;
+  color: #526078;
+  background: #fff;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.period-button.active {
+  border-color: #2f62c9;
+  color: #2f62c9;
+  background: #eef4ff;
+  font-weight: 600;
+}
+
+.chart-data { margin-top: 12px; font-size: 12px; }
+.chart-data summary { color: #526078; cursor: pointer; }
+.chart-data .table-scroll { max-height: 240px; margin-top: 8px; overflow: auto; }
+
+@media (max-width: 720px) {
+  .chart-columns { grid-template-columns: minmax(0, 1fr); gap: 0; }
+}

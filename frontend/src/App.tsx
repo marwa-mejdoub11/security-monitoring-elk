@@ -1,11 +1,10 @@
-import { useEffect, useState, type FormEvent } from 'react'
-import { apiRequest, type Role, type SearchFilters, type Session, type Stats } from './api'
+import { useState, type FormEvent } from 'react'
+import { apiRequest, type Role, type SearchFilters, type Session } from './api'
 import AlertsPage from './AlertsPage'
+import DashboardPage from './DashboardPage'
 import FilesPage from './FilesPage'
-import { formatDate, formatNumber } from './format'
 import HistoryPage from './HistoryPage'
 import LiveLogsPage from './LiveLogsPage'
-import LiveMetrics from './LiveMetrics'
 import ReportPage from './ReportPage'
 import SearchPage from './SearchPage'
 import SecurityPage from './SecurityPage'
@@ -111,84 +110,6 @@ function Login({ onLogin }: { onLogin: (username: string, password: string) => P
   )
 }
 
-function StatCard({ label, value, note, tone }: { label: string; value: string; note: string; tone: string }) {
-  return (
-    <article className={`stat-card ${tone}`}>
-      <div className="stat-topline"><span>{label}</span><span className="stat-dot" /></div>
-      <strong>{value}</strong>
-      <small>{note}</small>
-    </article>
-  )
-}
-
-function Dashboard({ token, stats, onNavigate }: { token: string; stats: Stats | null; onNavigate: (page: Page) => void }) {
-  const severityEntries = Object.entries(stats?.by_severity ?? {}).sort((a, b) => b[1] - a[1]).slice(0, 5)
-  const maxSeverity = Math.max(1, ...severityEntries.map(([, count]) => count))
-  const hours = stats?.per_hour ?? []
-  const maxHour = Math.max(1, ...hours.map((hour) => hour.total))
-  const peakHours = hours.slice(-12)
-
-  return (
-    <>
-      <section className="welcome-row">
-        <div>
-          <p className="eyebrow">CENTRE DE SURVEILLANCE</p>
-          <h1>Vue d’ensemble</h1>
-          <p className="muted">Suivez l’activité de sécurité et les événements récents.</p>
-        </div>
-        <button className="button primary" onClick={() => onNavigate('search')} type="button">Explorer les logs <span aria-hidden="true">→</span></button>
-      </section>
-      <section className="stat-grid" aria-label="Indicateurs clés">
-        <StatCard label="Événements analysés" value={formatNumber(stats?.total_logs ?? 0)} note="Logs indexés" tone="blue" />
-        <StatCard label="Échecs détectés" value={formatNumber(stats?.failed ?? 0)} note="Authentifications échouées" tone="red" />
-        <StatCard label="Connexions réussies" value={formatNumber(stats?.success ?? 0)} note="Authentifications réussies" tone="green" />
-        <StatCard label="Taux de réussite" value={`${stats?.success_rate ?? 0}%`} note="Sur les tentatives d’authentification" tone="violet" />
-      </section>
-      <LiveMetrics token={token} />
-      <section className="dashboard-grid">
-        <article className="panel activity-panel">
-          <div className="panel-heading">
-            <div><h2>Activité récente</h2><p className="muted">Volume de logs par heure</p></div>
-            <span className="live-tag"><i /> Données Elasticsearch</span>
-          </div>
-          {peakHours.length ? (
-            <div className="bar-chart" aria-label="Volume de logs par heure">
-              {peakHours.map((hour) => (
-                <div className="bar-column" key={hour.hour} title={`${formatDate(hour.hour)} : ${hour.total} logs`}>
-                  <div className="bar-pair">
-                    <span className="bar-total" style={{ height: `${Math.max(4, hour.total / maxHour * 100)}%` }} />
-                    <span className="bar-failed" style={{ height: `${Math.max(hour.failed ? 4 : 0, hour.failed / maxHour * 100)}%` }} />
-                  </div>
-                  <small>{new Date(hour.hour).toLocaleTimeString('fr-FR', { hour: '2-digit' })}</small>
-                </div>
-              ))}
-            </div>
-          ) : <div className="empty-chart">Aucune donnée d’activité disponible pour le moment.</div>}
-          <div className="chart-legend"><span><i className="legend-total" /> Tous les événements</span><span><i className="legend-failed" /> Échecs</span></div>
-        </article>
-        <article className="panel severity-panel">
-          <div className="panel-heading"><div><h2>Répartition par sévérité</h2><p className="muted">Niveaux détectés</p></div></div>
-          {severityEntries.length ? (
-            <div className="severity-list">
-              {severityEntries.map(([severity, count]) => (
-                <div className="severity-row" key={severity}>
-                  <div className="severity-label"><span>{severity}</span><strong>{formatNumber(count)}</strong></div>
-                  <div className="progress-track"><span style={{ width: `${count / maxSeverity * 100}%` }} /></div>
-                </div>
-              ))}
-            </div>
-          ) : <div className="empty-state compact">Les données apparaîtront dès que des logs seront indexés.</div>}
-          <button className="text-button" onClick={() => onNavigate('search')} type="button">Consulter les événements <span aria-hidden="true">→</span></button>
-        </article>
-      </section>
-      <section className="quick-actions">
-        <div><span className="quick-icon">⌕</span><div><strong>Rechercher un événement</strong><p>Filtrer les logs par IP, statut ou période.</p></div><button aria-label="Ouvrir la recherche" onClick={() => onNavigate('search')} type="button">→</button></div>
-        <div><span className="quick-icon upload-icon">↑</span><div><strong>Importer un fichier</strong><p>Ajouter un CSV, JSON ou TXT à analyser.</p></div><button aria-label="Ouvrir l’import" onClick={() => onNavigate('upload')} type="button">→</button></div>
-      </section>
-    </>
-  )
-}
-
 function KibanaPage() {
   return (
     <>
@@ -208,7 +129,6 @@ function KibanaPage() {
 function App() {
   const [session, setSession] = useState<Session | null>(storedSession)
   const [page, setPage] = useState<Page>('dashboard')
-  const [stats, setStats] = useState<Stats | null>(null)
   const [searchFilters, setSearchFilters] = useState<Partial<SearchFilters>>({})
   const [pageError, setPageError] = useState('')
 
@@ -244,22 +164,6 @@ function App() {
     setPage(nextPage)
   }
 
-  useEffect(() => {
-    if (!session) return
-    let active = true
-    if (page === 'dashboard') {
-      apiRequest<Stats>('/stats', session.token)
-        .then((response) => {
-          if (active) {
-            setStats(response)
-            setPageError('')
-          }
-        })
-        .catch((error: unknown) => { if (active) setPageError(error instanceof Error ? error.message : 'Impossible de charger le tableau de bord.') })
-    }
-    return () => { active = false }
-  }, [page, session])
-
   if (!session) return <Login onLogin={login} />
 
   return (
@@ -294,7 +198,7 @@ function App() {
         </header>
         <div className="content-area">
           {pageError && <p className="form-error notice" role="alert">{pageError}</p>}
-          {page === 'dashboard' && <Dashboard onNavigate={navigate} stats={stats} token={session.token} />}
+          {page === 'dashboard' && <DashboardPage onNavigate={navigate} token={session.token} />}
           {page === 'search' && <SearchPage initialFilters={searchFilters} token={session.token} />}
           {page === 'history' && <HistoryPage onReplay={(filters) => { setSearchFilters(filters); setPage('search') }} token={session.token} />}
           {page === 'upload' && <UploadPage role={session.role} token={session.token} />}

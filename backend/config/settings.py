@@ -12,6 +12,7 @@ https://docs.djangoproject.com/en/5.2/ref/settings/
 import os
 from pathlib import Path
 
+from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
@@ -19,16 +20,18 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR.parent / ".env")
 
 
-# Quick-start development settings - unsuitable for production
-# See https://docs.djangoproject.com/en/5.2/howto/deployment/checklist/
+# DEBUG affiche le code et la configuration en cas d'erreur : à activer seulement en développement
+DEBUG = os.getenv("DEBUG", "False").lower() == "true"
 
-# SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = 'django-insecure-4nmf06f@siuolq#ozq98tucs$ci$!b)80^$^&w4(+&*c*!-ja0'
+# La clé secrète n'est jamais écrite dans le code : le démarrage est refusé si elle manque
+SECRET_KEY = os.getenv("SECRET_KEY", "")
+if not SECRET_KEY:
+    raise ImproperlyConfigured(
+        "SECRET_KEY manque dans le fichier .env. Pour en générer une : "
+        'python -c "import secrets; print(secrets.token_urlsafe(50))"')
 
-# SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
-
-ALLOWED_HOSTS = ['*', 'localhost', '127.0.0.1', 'backend']
+ALLOWED_HOSTS = [host.strip() for host in
+                 os.getenv("ALLOWED_HOSTS", "localhost,127.0.0.1,backend").split(",") if host.strip()]
 
 
 # Application definition
@@ -50,6 +53,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
+    'whitenoise.middleware.WhiteNoiseMiddleware',  # fichiers de Swagger, même avec DEBUG=False
     'logs.middleware.BlockedIPMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
@@ -125,6 +129,7 @@ USE_TZ = True
 # https://docs.djangoproject.com/en/5.2/howto/static-files/
 
 STATIC_URL = 'static/'
+WHITENOISE_USE_FINDERS = True  # pas besoin de collectstatic
 
 # Default primary key field type
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field
@@ -140,6 +145,7 @@ ES_URL = os.getenv("ES_URL", "http://localhost:9200")
 ES_INDEX = "security-logs"
 REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379/0")
 SESSION_TTL = 3600  # 1 heure
+LOCAL_TIME_ZONE = os.getenv("LOCAL_TIME_ZONE", "Africa/Tunis")  # jours et heures du tableau de bord
 # Réseaux jamais bloqués : machine locale et réseaux Docker (sinon on peut se bloquer soi-même)
 NEVER_BLOCK_NETWORKS = ["127.0.0.0/8", "::1/128", "172.16.0.0/12", "192.168.65.0/24"]
 

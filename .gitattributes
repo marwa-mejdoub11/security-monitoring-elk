@@ -1,0 +1,2 @@
+# Un script shell avec des fins de ligne Windows ne démarre pas dans Docker
+*.sh text eol=lf

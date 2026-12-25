@@ -11,7 +11,7 @@ from elasticsearch import BadRequestError, NotFoundError
 from rest_framework.test import APIClient
 
 from logs import alert_worker, notifications, reports, security, streaming_worker
-from logs.api import build_query, build_sort, csv_cell
+from logs.api import LOCAL_TZ, activity_bounds, build_query, build_sort, csv_cell
 from logs.auth import role_required
 from logs.authentication import SessionUser
 from logs.consumers import LiveLogsConsumer
@@ -171,7 +171,8 @@ class MissingIndexTests(SimpleTestCase):
         return cls("erreur", meta, {})
 
     def test_stats_returns_zero_when_index_is_missing(self):
-        with patch("logs.api.es.search", side_effect=self.error(NotFoundError, 404)):
+        with patch("logs.api.es.search", side_effect=self.error(NotFoundError, 404)), patch("logs.api.db") as db:
+            db.uploaded_files.count_documents.return_value = 0
             response = self.client.get("/api/stats")
 
         self.assertEqual(response.status_code, 200)
@@ -381,3 +382,23 @@ class MonthlyReportTests(SimpleTestCase):
         self.assertTrue(pdf.content.startswith(b"%PDF"))
         self.assertEqual(client.get("/api/reports/monthly?month=2099-01").status_code, 400)
         self.assertEqual(APIClient().get("/api/reports/monthly").status_code, 401)
+
+
+class DashboardTests(SimpleTestCase):
+    def test_activity_bounds_use_local_time(self):
+        now = datetime(2026, 12, 25, 0, 30, tzinfo=LOCAL_TZ)
+        first, last = activity_bounds("7d", now)
+        self.assertEqual((first.isoformat()[:10], last.isoformat()[:10]), ("2026-12-19", "2026-12-25"))
+        first, last = activity_bounds("24h", now)
+        self.assertEqual((first.isoformat()[:13], last.isoformat()[:13]), ("2026-12-24T01", "2026-12-25T00"))
+
+    def test_rejects_unknown_period(self):
+        client = APIClient()
+        client.force_authenticate(user=SessionUser("lecteur", "lecteur"))
+        self.assertEqual(client.get("/api/stats?period=1y").status_code, 400)
+
+
+class ProductionSettingsTests(SimpleTestCase):
+    def test_swagger_files_are_served_without_debug(self):
+        response = APIClient().get("/static/drf_spectacular_sidecar/swagger-ui-dist/swagger-ui.css")
+        self.assertEqual(response.status_code, 200)
