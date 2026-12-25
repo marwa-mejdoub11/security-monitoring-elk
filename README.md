@@ -27,6 +27,13 @@ Plateforme de surveillance et d'analyse de sécurité basée sur la stack ELK (E
 - **Rapport de conformité mensuel** : page « Rapport mensuel », avec export PDF
 - **Démonstration** : `docker compose exec backend python manage.py simulate_attack`
 
+### 🧠 Module I : Détection IA
+- **Modèle** : Isolation Forest (scikit-learn), 8 mesures par IP sur 24 h, score de 0 à 100 avec ses raisons
+- **Entraînement** : au démarrage de `alert-worker`, sur une entreprise simulée (`backend/logs/simulation.py`)
+- **Évaluer** : `docker compose exec backend python manage.py evaluate_model`
+- **Démonstration** : `docker compose exec backend python manage.py simulate_company`
+- **Limite** : résultats mesurés sur des données simulées. Le modèle alerte, il ne bloque jamais seul.
+
 ### 📡 Module H : Temps réel (Nouveau !)
 - **Logs en direct** : Streaming WebSocket avec Django Channels
 - **Métriques live** : logs/s, erreurs/min, utilisateurs connectés

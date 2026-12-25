@@ -13,3 +13,4 @@ daphne>=4.0.0
 reportlab>=4.2
 whitenoise>=6.7
 tzdata
+scikit-learn>=1.5

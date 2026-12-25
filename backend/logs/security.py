@@ -48,6 +48,14 @@ def save_policy(policy, username):
     )
 
 
+def get_ml_settings():
+    """Réglages de la détection IA : choix de l'admin, sinon seuil conseillé par l'évaluation du modèle"""
+    chosen = db.ml_state.find_one({"_id": "settings"}) or {}
+    recommended = (db.ml_state.find_one({"_id": "model"}) or {}).get("threshold", 60)
+    return {"threshold": chosen.get("threshold", recommended), "alerts": chosen.get("alerts", True),
+            "recommended": recommended}
+
+
 # --- Liste des IP bloquées ---------------------------------------------------
 
 def normalize_ip(value):

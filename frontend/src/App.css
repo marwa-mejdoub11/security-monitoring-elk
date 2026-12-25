@@ -2407,3 +2407,34 @@ tr:last-child td {
   .main-nav { gap: 2px; }
   .nav-item { min-height: 36px; }
 }
+
+/* Détection IA */
+.score-cell { display: flex; align-items: center; gap: 9px; }
+.score-cell strong { min-width: 26px; font-size: 15px; }
+
+.score-track {
+  width: 70px;
+  height: 7px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: #e8edf5;
+}
+
+.score-track span { display: block; height: 100%; background: #2a78d6; }
+.score-track span.high { background: #e34948; }
+
+.reason-list { min-width: 250px; margin: 0; padding-left: 15px; line-height: 1.6; white-space: normal; }
+
+.ml-warning {
+  margin: 0 0 16px;
+  padding: 12px 15px;
+  border: 1px solid #f0d9a4;
+  border-radius: 9px;
+  color: #74551a;
+  background: #fdf6e6;
+  font-size: 13px;
+}
+
+.total-row td { font-weight: 700; }
+.filters-grid .ml-alerts { display: flex; align-items: center; align-self: end; min-height: 38px; gap: 8px; }
+.filters-grid .ml-alerts input { width: auto; min-height: 0; }

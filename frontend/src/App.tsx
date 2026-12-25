@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { apiRequest, type Role, type SearchFilters, type Session } from './api'
 import AlertsPage from './AlertsPage'
 import DashboardPage from './DashboardPage'
+import DetectionPage from './DetectionPage'
 import FilesPage from './FilesPage'
 import HistoryPage from './HistoryPage'
 import LiveLogsPage from './LiveLogsPage'
@@ -12,7 +13,7 @@ import UploadPage from './UploadPage'
 import UsersPage from './UsersPage'
 import './App.css'
 
-type Page = 'dashboard' | 'search' | 'upload' | 'files' | 'kibana' | 'alerts' | 'livelogs' | 'security' | 'report' | 'history' | 'users'
+type Page = 'dashboard' | 'search' | 'upload' | 'files' | 'kibana' | 'alerts' | 'livelogs' | 'security' | 'report' | 'history' | 'users' | 'detection'
 
 const pageTitles: Record<Page, string> = {
   dashboard: 'Vue d’ensemble',
@@ -26,6 +27,7 @@ const pageTitles: Record<Page, string> = {
   report: 'Rapport mensuel',
   history: 'Historique des recherches',
   users: 'Utilisateurs',
+  detection: 'Détection IA',
 }
 
 const KIBANA_URL = import.meta.env.VITE_KIBANA_URL || 'http://localhost:5601'
@@ -202,6 +204,7 @@ function App() {
           <NavigationButton activePage={page} icon="▤" label="Fichiers importés" onClick={navigate} page="files" />
           <NavigationButton activePage={page} icon="◫" label="Visualisations Kibana" onClick={navigate} page="kibana" />
           <NavigationButton activePage={page} icon="⛨" label="Sécurité" onClick={navigate} page="security" />
+          <NavigationButton activePage={page} icon="◎" label="Détection IA" onClick={navigate} page="detection" />
           <NavigationButton activePage={page} icon="▦" label="Rapport mensuel" onClick={navigate} page="report" />
           {(session.role === 'admin' || session.role === 'analyste') && <NavigationButton activePage={page} icon="⚠" label="Gestion des alertes" onClick={navigate} page="alerts" />}
           {(session.role === 'admin' || session.role === 'analyste') && <NavigationButton activePage={page} icon="📡" label="Logs en temps réel" onClick={navigate} page="livelogs" />}
@@ -222,6 +225,7 @@ function App() {
           {page === 'dashboard' && <DashboardPage onNavigate={navigate} token={session.token} />}
           {page === 'search' && <SearchPage initialFilters={searchFilters} token={session.token} />}
           {page === 'users' && session.role === 'admin' && <UsersPage token={session.token} username={session.username} />}
+          {page === 'detection' && <DetectionPage onShowLogs={(ip) => { setSearchFilters({ ip }); setPage('search') }} role={session.role} token={session.token} />}
           {page === 'history' && <HistoryPage onReplay={(filters) => { setSearchFilters(filters); setPage('search') }} token={session.token} />}
           {page === 'upload' && <UploadPage role={session.role} token={session.token} />}
           {page === 'files' && <FilesPage token={session.token} />}

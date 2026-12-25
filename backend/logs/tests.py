@@ -10,7 +10,7 @@ from elastic_transport import ApiResponseMeta, HttpHeaders, NodeConfig
 from elasticsearch import BadRequestError, NotFoundError
 from rest_framework.test import APIClient
 
-from logs import alert_worker, notifications, reports, security, streaming_worker
+from logs import alert_worker, anomaly, detection, notifications, reports, security, streaming_worker
 from logs.api import LOCAL_TZ, activity_bounds, build_query, build_sort, csv_cell
 from logs.auth import role_required
 from logs.authentication import SessionUser
@@ -194,7 +194,7 @@ class SwaggerTests(SimpleTestCase):
 
         self.assertEqual(response.status_code, 200)
         expected = {"/api/login", "/api/logout", "/api/upload", "/api/logs", "/api/logs/export", "/api/logs/{log_id}", "/api/search/history", "/api/files", "/api/stats", "/api/users", "/api/users/{username}",
-                    "/api/alerts/rules", "/api/alerts/triggered", "/api/metrics/live", "/api/security/blocked", "/api/security/policy", "/api/reports/monthly", "/api/reports/monthly/pdf"}
+                    "/api/alerts/rules", "/api/alerts/triggered", "/api/metrics/live", "/api/security/blocked", "/api/security/policy", "/api/reports/monthly", "/api/reports/monthly/pdf", "/api/ml/detection", "/api/ml/settings"}
         self.assertLessEqual(expected, set(response.json()["paths"]))
 
 
@@ -426,7 +426,7 @@ class RolePermissionTests(SimpleTestCase):
             for method, path in (("get", "/api/users"), ("post", "/api/users"), ("patch", "/api/users/admin"),
                                  ("delete", "/api/users/admin"), ("post", "/api/alerts/rules"),
                                  ("put", "/api/alerts/rules/x/update"), ("delete", "/api/alerts/rules/x/delete"),
-                                 ("put", "/api/security/policy")):
+                                 ("put", "/api/security/policy"), ("put", "/api/ml/settings")):
                 self.assertEqual(self.status(role, method, path), 403, f"{role} {method} {path}")
 
     def test_analyst_can_handle_alerts_and_block(self):
@@ -470,3 +470,63 @@ class UsersTests(SimpleTestCase):
         response = self.client.patch("/api/users/sami", {"role": "lecteur"}, format="json")
         self.assertEqual(response.status_code, 200)
         self.close_sessions.assert_called_once_with("sami", except_token=None)
+
+
+class AnomalyMeasureTests(SimpleTestCase):
+    START = datetime(2026, 12, 4, 10, tzinfo=timezone.utc)
+
+    def event(self, minutes, username="ines", success=False, country="Tunisia"):
+        return {"ts": self.START + timedelta(minutes=minutes), "ip": "198.18.0.1", "username": username,
+                "success": success, "country": country}
+
+    def test_slow_attack_is_invisible_to_the_rule_but_measured(self):
+        measures = anomaly.measure([self.event(20 * i) for i in range(12)], {"ines": {"Tunisia"}})
+        self.assertEqual((measures["failures_15min"], measures["attempts"]), (1, 12))
+        self.assertGreater(measures["regularity"], 0.95)
+
+    def test_habits(self):
+        known = anomaly.habits([self.event(i, success=True) for i in range(2)] + [self.event(3, "karim", True)])
+        self.assertEqual(dict(known), {"ines": {"Tunisia"}})
+        measures = anomaly.measure([self.event(0, country="Brazil"), self.event(1, "root")], known)
+        self.assertEqual((measures["new_country"], measures["unknown_accounts"]), (1.0, 0.5))
+
+    def test_no_history_means_no_unknown_account(self):
+        self.assertEqual(anomaly.measure([self.event(0)], {})["unknown_accounts"], 0)
+
+
+class AnomalyModelTests(SimpleTestCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.detector, cls.results = anomaly.train_and_evaluate(test_seeds=(501,))
+
+    def test_finds_more_attacks_than_the_rule_with_few_false_alarms(self):
+        model, rule = self.results["model"], self.results["rule"]
+        self.assertGreater(model["recall"], rule["recall"] + 20)
+        self.assertLess(model["false_alarms"] / model["normal"], 0.03)
+
+    def test_explains_password_spraying(self):
+        spraying = {"attempts": 15, "failure_rate": 1, "failures_15min": 2, "accounts": 15, "unknown_accounts": 0.1,
+                    "new_country": 1, "night": 0, "regularity": 0.7}
+        usual = {"attempts": 2, "failure_rate": 0, "failures_15min": 0, "accounts": 1, "unknown_accounts": 0,
+                 "new_country": 0, "night": 0, "regularity": 0}
+        high, low = self.detector.scores([anomaly.vector(spraying), anomaly.vector(usual)])
+        self.assertGreater(high, self.results["threshold"])
+        self.assertLess(low, 30)
+        self.assertTrue(any(reason.startswith("comptes visés : 15") for reason in self.detector.explain(spraying)))
+
+
+class DetectionAlertTests(SimpleTestCase):
+    def alerts(self, blocked=False, already=None):
+        result = {"ip": "198.18.0.1", "score": 90, "reasons": ["comptes visés : 15 (habituel : 1)"],
+                  "last_seen": datetime.now(timezone.utc)}
+        db = MagicMock()
+        db.triggered_alerts.find_one.return_value = already
+        with patch("logs.security.db", db), patch("logs.security.is_blocked", return_value=blocked), \
+             patch("logs.security.raise_alert") as raise_alert, patch("logs.security.block_ip") as block:
+            detection.raise_alerts([result], 60, datetime.now(timezone.utc))
+        block.assert_not_called()  # le modèle alerte, il ne bloque jamais
+        return raise_alert.call_count
+
+    def test_one_alert_per_ip(self):
+        self.assertEqual((self.alerts(), self.alerts(blocked=True), self.alerts(already={"_id": 1})), (1, 0, 0))

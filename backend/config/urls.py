@@ -10,6 +10,7 @@ from logs.alerts import (
     acknowledge_alert, resolve_alert, snooze_alert, add_alert_comment,
     alert_statistics, get_live_metrics
 )
+from logs.ml_api import detection, update_settings
 from logs.reports import monthly_report, monthly_report_pdf
 from logs.security_api import blocked_ips, policy, unblock
 from logs.users_api import user_detail, users
@@ -51,6 +52,8 @@ urlpatterns = [
     path("api/security/blocked", blocked_ips, name="blocked_ips"),
     path("api/security/blocked/<str:ip>", unblock, name="unblock_ip"),
     path("api/security/policy", policy, name="security_policy"),
+    path("api/ml/detection", detection),
+    path("api/ml/settings", update_settings),
     path("api/reports/monthly", monthly_report, name="monthly_report"),
     path("api/reports/monthly/pdf", monthly_report_pdf, name="monthly_report_pdf"),
     

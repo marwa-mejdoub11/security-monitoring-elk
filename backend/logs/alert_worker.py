@@ -11,6 +11,7 @@ from django.conf import settings
 from elasticsearch import Elasticsearch
 from pymongo import MongoClient
 
+from logs.detection import run_detection
 from logs.notifications import send_notifications
 from logs.security import run_scan
 
@@ -294,6 +295,16 @@ def start_alert_worker():
         seconds=10,
         id='security_scan',
         replace_existing=True
+    )
+    
+    # Détection IA : score de chaque IP, une première fois tout de suite puis chaque minute
+    scheduler.add_job(
+        run_detection,
+        'interval',
+        minutes=1,
+        id='ml_detection',
+        replace_existing=True,
+        next_run_time=datetime.now(timezone.utc)
     )
     
     # Vérifier les escalades toutes les 5 minutes
